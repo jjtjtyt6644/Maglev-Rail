@@ -716,6 +716,8 @@ setblock ~31 ~1 ~8 minecraft:light_gray_concrete
 setblock ~31 ~2 ~4 minecraft:light_blue_stained_glass
 setblock ~31 ~2 ~8 minecraft:light_blue_stained_glass
 setblock ~31 ~3 ~4 minecraft:glass
+setblock ~31 ~3 ~5 minecraft:dark_oak_wall_sign[facing=west]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"⚠ PLEASE"','"REMAIN SEATED"','"WHILE THE TRAIN"','"IS MOVING"']}}
+setblock ~31 ~3 ~7 minecraft:dark_oak_wall_sign[facing=west]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"NEXT STOP +"','"ARRIVAL TIME"','"SHOWN AT THE"','"TOP OF SCREEN"']}}
 setblock ~31 ~3 ~8 minecraft:glass
 setblock ~31 ~4 ~4 minecraft:smooth_quartz_stairs[facing=south]
 setblock ~31 ~4 ~5 minecraft:smooth_quartz
@@ -733,9 +735,9 @@ setblock ~32 ~2 ~6 create:train_door[facing=east,half=lower,hinge=left,open=fals
 setblock ~32 ~2 ~7 minecraft:white_concrete
 setblock ~32 ~2 ~8 minecraft:white_concrete
 setblock ~32 ~3 ~4 minecraft:white_concrete
-setblock ~32 ~3 ~5 minecraft:white_concrete
+setblock ~32 ~3 ~5 minecraft:black_concrete
 setblock ~32 ~3 ~6 create:train_door[facing=east,half=upper,hinge=left,open=false,visible=true]
-setblock ~32 ~3 ~7 minecraft:white_concrete
+setblock ~32 ~3 ~7 minecraft:black_concrete
 setblock ~32 ~3 ~8 minecraft:white_concrete
 setblock ~32 ~4 ~4 minecraft:smooth_quartz_stairs[facing=south]
 setblock ~32 ~4 ~5 minecraft:smooth_quartz
@@ -761,9 +763,9 @@ setblock ~34 ~2 ~6 create:train_door[facing=east,half=lower,hinge=left,open=fals
 setblock ~34 ~2 ~7 minecraft:white_concrete
 setblock ~34 ~2 ~8 minecraft:light_blue_stained_glass
 setblock ~34 ~3 ~4 minecraft:glass
-setblock ~34 ~3 ~5 minecraft:white_concrete
+setblock ~34 ~3 ~5 minecraft:black_concrete
 setblock ~34 ~3 ~6 create:train_door[facing=east,half=upper,hinge=left,open=false,visible=true]
-setblock ~34 ~3 ~7 minecraft:white_concrete
+setblock ~34 ~3 ~7 minecraft:black_concrete
 setblock ~34 ~3 ~8 minecraft:glass
 setblock ~34 ~4 ~4 minecraft:smooth_quartz_stairs[facing=south]
 setblock ~34 ~4 ~5 minecraft:smooth_quartz
@@ -778,6 +780,8 @@ setblock ~35 ~1 ~8 minecraft:light_gray_concrete
 setblock ~35 ~2 ~4 minecraft:light_blue_stained_glass
 setblock ~35 ~2 ~8 minecraft:light_blue_stained_glass
 setblock ~35 ~3 ~4 minecraft:glass
+setblock ~35 ~3 ~5 minecraft:dark_oak_wall_sign[facing=east]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"⚠ PLEASE"','"REMAIN SEATED"','"WHILE THE TRAIN"','"IS MOVING"']}}
+setblock ~35 ~3 ~7 minecraft:dark_oak_wall_sign[facing=east]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"NEXT STOP +"','"ARRIVAL TIME"','"SHOWN AT THE"','"TOP OF SCREEN"']}}
 setblock ~35 ~3 ~8 minecraft:glass
 setblock ~35 ~4 ~4 minecraft:smooth_quartz_stairs[facing=south]
 setblock ~35 ~4 ~5 minecraft:smooth_quartz
@@ -1118,6 +1122,8 @@ setblock ~58 ~1 ~8 minecraft:light_gray_concrete
 setblock ~58 ~2 ~4 minecraft:light_blue_stained_glass
 setblock ~58 ~2 ~8 minecraft:light_blue_stained_glass
 setblock ~58 ~3 ~4 minecraft:glass
+setblock ~58 ~3 ~5 minecraft:dark_oak_wall_sign[facing=west]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"⚠ PLEASE"','"REMAIN SEATED"','"WHILE THE TRAIN"','"IS MOVING"']}}
+setblock ~58 ~3 ~7 minecraft:dark_oak_wall_sign[facing=west]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"NEXT STOP +"','"ARRIVAL TIME"','"SHOWN AT THE"','"TOP OF SCREEN"']}}
 setblock ~58 ~3 ~8 minecraft:glass
 setblock ~58 ~4 ~4 minecraft:smooth_quartz_stairs[facing=south]
 setblock ~58 ~4 ~5 minecraft:smooth_quartz
@@ -1135,9 +1141,9 @@ setblock ~59 ~2 ~6 create:train_door[facing=east,half=lower,hinge=left,open=fals
 setblock ~59 ~2 ~7 minecraft:white_concrete
 setblock ~59 ~2 ~8 minecraft:light_blue_stained_glass
 setblock ~59 ~3 ~4 minecraft:glass
-setblock ~59 ~3 ~5 minecraft:white_concrete
+setblock ~59 ~3 ~5 minecraft:black_concrete
 setblock ~59 ~3 ~6 create:train_door[facing=east,half=upper,hinge=left,open=false,visible=true]
-setblock ~59 ~3 ~7 minecraft:white_concrete
+setblock ~59 ~3 ~7 minecraft:black_concrete
 setblock ~59 ~3 ~8 minecraft:glass
 setblock ~59 ~4 ~4 minecraft:smooth_quartz_stairs[facing=south]
 setblock ~59 ~4 ~5 minecraft:smooth_quartz
@@ -1163,9 +1169,9 @@ setblock ~61 ~2 ~6 create:train_door[facing=east,half=lower,hinge=left,open=fals
 setblock ~61 ~2 ~7 minecraft:white_concrete
 setblock ~61 ~2 ~8 minecraft:light_blue_stained_glass
 setblock ~61 ~3 ~4 minecraft:glass
-setblock ~61 ~3 ~5 minecraft:white_concrete
+setblock ~61 ~3 ~5 minecraft:black_concrete
 setblock ~61 ~3 ~6 create:train_door[facing=east,half=upper,hinge=left,open=false,visible=true]
-setblock ~61 ~3 ~7 minecraft:white_concrete
+setblock ~61 ~3 ~7 minecraft:black_concrete
 setblock ~61 ~3 ~8 minecraft:glass
 setblock ~61 ~4 ~4 minecraft:smooth_quartz_stairs[facing=south]
 setblock ~61 ~4 ~5 minecraft:smooth_quartz
@@ -1180,6 +1186,8 @@ setblock ~62 ~1 ~8 minecraft:light_gray_concrete
 setblock ~62 ~2 ~4 minecraft:light_blue_stained_glass
 setblock ~62 ~2 ~8 minecraft:light_blue_stained_glass
 setblock ~62 ~3 ~4 minecraft:glass
+setblock ~62 ~3 ~5 minecraft:dark_oak_wall_sign[facing=east]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"⚠ PLEASE"','"REMAIN SEATED"','"WHILE THE TRAIN"','"IS MOVING"']}}
+setblock ~62 ~3 ~7 minecraft:dark_oak_wall_sign[facing=east]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"NEXT STOP +"','"ARRIVAL TIME"','"SHOWN AT THE"','"TOP OF SCREEN"']}}
 setblock ~62 ~3 ~8 minecraft:glass
 setblock ~62 ~4 ~4 minecraft:smooth_quartz_stairs[facing=south]
 setblock ~62 ~4 ~5 minecraft:smooth_quartz
@@ -1520,6 +1528,8 @@ setblock ~85 ~1 ~8 minecraft:light_gray_concrete
 setblock ~85 ~2 ~4 minecraft:light_blue_stained_glass
 setblock ~85 ~2 ~8 minecraft:light_blue_stained_glass
 setblock ~85 ~3 ~4 minecraft:glass
+setblock ~85 ~3 ~5 minecraft:dark_oak_wall_sign[facing=west]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"⚠ PLEASE"','"REMAIN SEATED"','"WHILE THE TRAIN"','"IS MOVING"']}}
+setblock ~85 ~3 ~7 minecraft:dark_oak_wall_sign[facing=west]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"NEXT STOP +"','"ARRIVAL TIME"','"SHOWN AT THE"','"TOP OF SCREEN"']}}
 setblock ~85 ~3 ~8 minecraft:glass
 setblock ~85 ~4 ~4 minecraft:smooth_quartz_stairs[facing=south]
 setblock ~85 ~4 ~5 minecraft:smooth_quartz
@@ -1537,9 +1547,9 @@ setblock ~86 ~2 ~6 create:train_door[facing=east,half=lower,hinge=left,open=fals
 setblock ~86 ~2 ~7 minecraft:white_concrete
 setblock ~86 ~2 ~8 minecraft:light_blue_stained_glass
 setblock ~86 ~3 ~4 minecraft:glass
-setblock ~86 ~3 ~5 minecraft:white_concrete
+setblock ~86 ~3 ~5 minecraft:black_concrete
 setblock ~86 ~3 ~6 create:train_door[facing=east,half=upper,hinge=left,open=false,visible=true]
-setblock ~86 ~3 ~7 minecraft:white_concrete
+setblock ~86 ~3 ~7 minecraft:black_concrete
 setblock ~86 ~3 ~8 minecraft:glass
 setblock ~86 ~4 ~4 minecraft:smooth_quartz_stairs[facing=south]
 setblock ~86 ~4 ~5 minecraft:smooth_quartz
@@ -1565,9 +1575,9 @@ setblock ~88 ~2 ~6 create:train_door[facing=east,half=lower,hinge=left,open=fals
 setblock ~88 ~2 ~7 minecraft:white_concrete
 setblock ~88 ~2 ~8 minecraft:white_concrete
 setblock ~88 ~3 ~4 minecraft:white_concrete
-setblock ~88 ~3 ~5 minecraft:white_concrete
+setblock ~88 ~3 ~5 minecraft:black_concrete
 setblock ~88 ~3 ~6 create:train_door[facing=east,half=upper,hinge=left,open=false,visible=true]
-setblock ~88 ~3 ~7 minecraft:white_concrete
+setblock ~88 ~3 ~7 minecraft:black_concrete
 setblock ~88 ~3 ~8 minecraft:white_concrete
 setblock ~88 ~4 ~4 minecraft:smooth_quartz_stairs[facing=south]
 setblock ~88 ~4 ~5 minecraft:smooth_quartz
@@ -1582,6 +1592,8 @@ setblock ~89 ~1 ~8 minecraft:light_gray_concrete
 setblock ~89 ~2 ~4 minecraft:light_blue_stained_glass
 setblock ~89 ~2 ~8 minecraft:light_blue_stained_glass
 setblock ~89 ~3 ~4 minecraft:glass
+setblock ~89 ~3 ~5 minecraft:dark_oak_wall_sign[facing=east]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"⚠ PLEASE"','"REMAIN SEATED"','"WHILE THE TRAIN"','"IS MOVING"']}}
+setblock ~89 ~3 ~7 minecraft:dark_oak_wall_sign[facing=east]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"NEXT STOP +"','"ARRIVAL TIME"','"SHOWN AT THE"','"TOP OF SCREEN"']}}
 setblock ~89 ~3 ~8 minecraft:glass
 setblock ~89 ~4 ~4 minecraft:smooth_quartz_stairs[facing=south]
 setblock ~89 ~4 ~5 minecraft:smooth_quartz

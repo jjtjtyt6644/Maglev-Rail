@@ -18,6 +18,8 @@ public final class MaglevClient {
     public static void init(IEventBus modBus) {
         modBus.addListener(RegisterKeyMappingsEvent.class, e -> e.register(OPEN));
         MaglevUpdater.resumePending();
+        modBus.addListener(net.neoforged.neoforge.client.event.RegisterGuiLayersEvent.class, e -> e.registerAboveAll(
+                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("maglevfix", "train_screen"), TrainScreenHud::render));
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, e -> {
             Minecraft mc = Minecraft.getInstance();
             while (OPEN.consumeClick()) {

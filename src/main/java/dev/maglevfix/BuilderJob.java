@@ -41,6 +41,18 @@ public final class BuilderJob extends SavedData {
     private int nextName;
     /** stations or stop time changed: trains on autopilot need the new schedule */
     private boolean scheduleDirty;
+    /** chunks kept loaded for a while (e.g. around a freshly assembled train, so its conductors register) */
+    private final java.util.Map<Long, Integer> tempForced = new java.util.HashMap<>();
+
+    /** Keep the chunks of x0..x1 (around the line at z) loaded for 'ticks' ticks. */
+    public static void keepLoaded(MinecraftServer s, ServerLevel lvl, int x0, int x1, int z, int ticks) {
+        BuilderJob j = get(s);
+        for (int cx = x0 >> 4; cx <= x1 >> 4; cx++)
+            for (int cz = (z - 1) >> 4; cz <= (z + Z_SPAN) >> 4; cz++) {
+                lvl.setChunkForced(cx, cz, true);
+                j.tempForced.merge(net.minecraft.world.level.ChunkPos.asLong(cx, cz), s.getTickCount() + ticks, Math::max);
+            }
+    }
     public static void markScheduleDirty(MinecraftServer s) { get(s).scheduleDirty = true; }
 
     /**
@@ -151,6 +163,14 @@ public final class BuilderJob extends SavedData {
         if (j.sweepStartIn > 0 && --j.sweepStartIn % 2 == 0) {
             ServerLevel l = j.level(s);
             if (l != null) sweep(s, l, j.ox - 4, j.ox + SECTION, j.oy, j.oz);
+        }
+        if (!j.tempForced.isEmpty() && s.getTickCount() % 20 == 0) {
+            ServerLevel l = j.level(s);
+            j.tempForced.entrySet().removeIf(en -> {
+                if (en.getValue() > s.getTickCount()) return false;
+                if (l != null) l.setChunkForced(net.minecraft.world.level.ChunkPos.getX(en.getKey()), net.minecraft.world.level.ChunkPos.getZ(en.getKey()), false);
+                return true;
+            });
         }
         if (j.phase == 1) j.prepare(s);
         else if (j.left > 0) j.step(s);

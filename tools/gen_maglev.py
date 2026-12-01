@@ -30,6 +30,12 @@ SC = "alexscaves:block_of_scarlet_neodymium"
 SEAT = "create:light_blue_seat"
 BLAZE = "create:blaze_burner[blaze=smouldering]"
 BELLOWS = "minecraft:black_concrete"
+TV_WARN = ["⚠ PLEASE", "REMAIN SEATED", "WHILE THE TRAIN", "IS MOVING"]
+TV_INFO = ["NEXT STOP +", "ARRIVAL TIME", "SHOWN AT THE", "TOP OF SCREEN"]
+def TV_SIGN(face, lines):
+    msgs = ",".join("'\"" + l + "\"'" for l in lines)
+    return (f"minecraft:dark_oak_wall_sign[facing={face}]"
+            f"{{front_text:{{has_glowing_text:1b,color:\"light_blue\",messages:[{msgs}]}}}}")
 def END_DOOR(half): return f"create:train_door[facing=east,half={half},hinge=left,open=false,visible=true]"
 def DOOR(half): return f"create:train_door[facing=south,half={half},hinge=left,open=false,visible=true]"
 BOGEY = "create:small_bogey[axis=x]"
@@ -124,6 +130,14 @@ for (x0, x1, b0, b1, bog, kind) in CARS:
         BLAZES.append(cabx - 1)
     if kind != "front":
         gangway(x1)
+    # "TV" screens on the end walls (glowing signs on a black bezel) facing into the car
+    ends = []
+    if kind in ("mid", "front"): ends.append((b0, b0 + 1, "east"))
+    if kind in ("rear", "mid"): ends.append((b1, b1 - 1, "west"))
+    for wall, sx, face in ends:
+        for z, lines in ((ZM1, TV_WARN), (ZM2, TV_INFO)):
+            put(wall, 3, z, "minecraft:black_concrete")
+            put(sx, 3, z, TV_SIGN(face, lines))
     doors = (b0 + 2, b1 - 2)
     for d in doors:                                   # Create train doors (platform side); they open by themselves at stations
         put(d, 2, ZE1, DOOR("lower")); put(d, 3, ZE1, DOOR("upper"))
@@ -200,7 +214,7 @@ def platform(x0, x1, out):
 
 def write(name, lines):
     os.makedirs(FN, exist_ok=True)
-    open(os.path.join(FN, name + ".mcfunction"), "w", newline="\n").write("\n".join(lines) + "\n")
+    open(os.path.join(FN, name + ".mcfunction"), "w", encoding="utf-8", newline="\n").write("\n".join(lines) + "\n")
 
 SECTION = 256            # start section x-2..255; the Java builder (BuilderJob.SECTION) continues from x256
 SEG = 32

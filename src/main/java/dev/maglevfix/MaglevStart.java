@@ -31,8 +31,10 @@ public final class MaglevStart {
         BuilderJob j = BuilderJob.of(src.getServer());
         BuilderJob.Station west = j.stations.stream().filter(s -> !s.twin).findFirst().orElse(null);
         if (west == null) { src.sendFailure(Component.literal("No maglev line yet - use /maglev build first.")); return 0; }
-        ServerLevel lvl = src.getLevel();
+        ServerLevel lvl = src.getServer().overworld();
         BlockPos p = west.pos();
+        // the train's carriages must load in once so Create registers the conductors - keep the station loaded a bit
+        BuilderJob.keepLoaded(src.getServer(), lvl, p.getX() - 120, p.getX() + 140, p.getZ() - 2, 200);
         lvl.getChunk(p);
         BlockEntity be = lvl.getBlockEntity(p);
         try {
@@ -103,6 +105,7 @@ public final class MaglevStart {
             Object railways = pub.findStaticGetter(create, "RAILWAYS", mgr).invoke();
             Map<?, ?> trains = (Map<?, ?>) pub.findGetter(mgr, "trains", Map.class).invoke(railways);
             if (trains.isEmpty()) { src.sendSystemMessage(Component.literal("No trains.")); return 0; }
+            src.sendSystemMessage(Component.literal(etaLine(src.getServer())).withStyle(ChatFormatting.YELLOW));
             MethodHandles.Lookup rt = MethodHandles.privateLookupIn(runtimeCls, MethodHandles.lookup());
             for (Object t : trains.values()) {
                 boolean fwd = (boolean) virt(train, "hasForwardConductor", boolean.class).invoke(t);
@@ -175,6 +178,23 @@ public final class MaglevStart {
         return REFRESHED;
     }
 
+    /** "Next trains: Maglev West 1:20 | Azure Junction 0:15 | ..." */
+    static String etaLine(net.minecraft.server.MinecraftServer s) {
+        StringBuilder sb = new StringBuilder("Next trains:");
+        for (BuilderJob.Station st : BuilderJob.of(s).stations) {
+            if (st.twin) continue;
+            String t;
+            try {
+                Object[] n = Announcer.nextTrain(s, st.name);
+                if (n == null) t = "-";
+                else if ((boolean) n[2]) t = "now";
+                else { int sec = (int) Math.round((double) n[0]); t = (sec / 60) + ":" + String.format("%02d", sec % 60); }
+            } catch (Throwable ex) { t = "?"; }
+            sb.append(' ').append(st.name).append(' ').append(t).append(" |");
+        }
+        return sb.toString();
+    }
+
     /** One readable line per train, for the window and /maglev status. */
     public static java.util.List<String> statusLines(net.minecraft.server.MinecraftServer s) {
         java.util.List<String> out = new java.util.ArrayList<>();
@@ -209,6 +229,7 @@ public final class MaglevStart {
                 else what = "waiting";
                 out.add("Train " + (i++) + ": " + what + " | " + Math.round(Math.abs(speed) * 20) + " b/s" + (cond ? "" : " | NO CONDUCTOR"));
             }
+            out.add(etaLine(s));
         } catch (Throwable ex) {
             out.add("Couldn't read trains: " + ex.getClass().getSimpleName());
         }
