@@ -18,13 +18,14 @@ public final class MaglevCommands {
                 .then(Commands.literal("build").executes(c -> run(c, "function maglevtrain:build")))
                 .then(Commands.literal("more").executes(c -> run(c, "function maglevtrain:more")))
                 .then(Commands.literal("stop").executes(c -> run(c, "function maglevtrain:stop")))
+                .then(Commands.literal("check").executes(c -> LineChecker.start(c.getSource())))
                 .then(Commands.literal("speed")
                         .then(Commands.argument("blocksPerSecond", DoubleArgumentType.doubleArg(10, 1000))
                                 .executes(c -> {
                                     double v = DoubleArgumentType.getDouble(c, "blocksPerSecond");
                                     MaglevConfig.TOP_SPEED.set(v);
                                     MaglevConfig.SPEC.save();
-                                    boolean ok = CreateSpeed.apply(v, MaglevConfig.ACCELERATION.get());
+                                    boolean ok = CreateSpeed.apply(v, MaglevConfig.ACCELERATION.get(), MaglevConfig.MANUAL_SPEED.get());
                                     c.getSource().sendSuccess(() -> Component.literal(ok
                                             ? "Train top speed set to " + v + " blocks/s (" + Math.round(v * 3.6) + " km/h)"
                                             : "Create isn't installed - nothing to change").withStyle(ok ? ChatFormatting.AQUA : ChatFormatting.RED), true);
@@ -43,6 +44,7 @@ public final class MaglevCommands {
               + " /maglev build - build a station + 4-car maglev here, then lay 8 km of guideway east\n"
               + " /maglev more  - extend the line another 4 km\n"
               + " /maglev stop  - stop the guideway builder\n"
+              + " /maglev check - (stand by the track) find and repair gaps along the whole line\n"
               + " /maglev speed <blocks/s> - set train top speed (now " + MaglevConfig.TOP_SPEED.get() + ")")
                 .withStyle(ChatFormatting.AQUA));
         return 1;

@@ -1,7 +1,11 @@
 # runs as + at the builder head
 forceload add ~ ~ ~96 ~9
+execute unless loaded ~0 ~ ~1 run return 0
+execute unless loaded ~0 ~ ~9 run return 0
+execute unless loaded ~16 ~ ~1 run return 0
+execute unless loaded ~16 ~ ~9 run return 0
+execute unless loaded ~31 ~ ~1 run return 0
 execute unless loaded ~31 ~ ~9 run return 0
-execute unless loaded ~ ~ ~ run return 0
 execute if score #left maglev matches 161.. run function maglevtrain:segment
 execute if score #left maglev matches ..160 run function maglevtrain:segment_terminal
 scoreboard players remove #left maglev 32

@@ -192,6 +192,8 @@ for (x0, x1, *_r) in CARS:   # one glue box per carriage (gaps stay unglued)
 P.append("# conductor villager in the seat behind the front controls (needed for autodrive)")
 P.append(f"summon create:seat ~{CONDUCTOR_SEAT}.5 ~2 ~{ZC}.5 {{Passengers:[{{id:\"minecraft:villager\",CustomName:'\"Conductor\"',"
          "Invulnerable:1b,PersistenceRequired:1b,Silent:1b,NoAI:1b,VillagerData:{profession:\"minecraft:none\",level:1,type:\"minecraft:plains\"}}]}")
+P.append(f"summon create:seat ~{REAR_SEAT}.5 ~2 ~{ZC}.5 {{Passengers:[{{id:\"minecraft:villager\",CustomName:'\"Rear Conductor\"',"
+         "Invulnerable:1b,PersistenceRequired:1b,Silent:1b,NoAI:1b,VillagerData:{profession:\"minecraft:none\",level:1,type:\"minecraft:plains\"}}]}")
 P.append(f"setblock ~{STATION_X} ~1 ~{ZP2} create:track_station{{TargetTrack:[I;0,-1,{ZC - ZP2}],TargetDirection:0b}}")
 write("place", P)
 
@@ -220,8 +222,12 @@ write("tick_builder", [
 write("step", [
     "# runs as + at the builder head",
     f"forceload add ~ ~ ~{SEG * 3} ~{ZW2}",
-    f"execute unless loaded ~{SEG - 1} ~ ~{ZW2} run return 0",
-    "execute unless loaded ~ ~ ~ run return 0",
+    "execute unless loaded ~0 ~ ~1 run return 0",
+    "execute unless loaded ~0 ~ ~9 run return 0",
+    "execute unless loaded ~16 ~ ~1 run return 0",
+    "execute unless loaded ~16 ~ ~9 run return 0",
+    "execute unless loaded ~31 ~ ~1 run return 0",
+    "execute unless loaded ~31 ~ ~9 run return 0",
     f"execute if score #left maglev matches {TERMINAL + 1}.. run function maglevtrain:segment",
     f"execute if score #left maglev matches ..{TERMINAL} run function maglevtrain:segment_terminal",
     f"scoreboard players remove #left maglev {SEG}",

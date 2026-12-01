@@ -1324,4 +1324,5 @@ summon create:super_glue ~74 ~1 ~6.5 {From:[0.0d,0.0d,0.0d],To:[26.0d,4.0d,3.0d]
 summon create:super_glue ~104.5 ~1 ~6.5 {From:[0.0d,0.0d,0.0d],To:[33.0d,4.0d,3.0d]}
 # conductor villager in the seat behind the front controls (needed for autodrive)
 summon create:seat ~109.5 ~2 ~6.5 {Passengers:[{id:"minecraft:villager",CustomName:'"Conductor"',Invulnerable:1b,PersistenceRequired:1b,Silent:1b,NoAI:1b,VillagerData:{profession:"minecraft:none",level:1,type:"minecraft:plains"}}]}
+summon create:seat ~11.5 ~2 ~6.5 {Passengers:[{id:"minecraft:villager",CustomName:'"Rear Conductor"',Invulnerable:1b,PersistenceRequired:1b,Silent:1b,NoAI:1b,VillagerData:{profession:"minecraft:none",level:1,type:"minecraft:plains"}}]}
 setblock ~107 ~1 ~2 create:track_station{TargetTrack:[I;0,-1,4],TargetDirection:0b}

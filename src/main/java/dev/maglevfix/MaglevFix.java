@@ -32,9 +32,10 @@ public class MaglevFix {
         container.registerConfig(ModConfig.Type.SERVER, MaglevConfig.SPEC);
         NeoForge.EVENT_BUS.addListener(EntityTickEvent.Pre.class, MaglevFix::pre);
         NeoForge.EVENT_BUS.addListener(EntityTickEvent.Post.class, MaglevFix::post);
+        NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.tick.ServerTickEvent.Post.class, LineChecker::tick);
         NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class, e -> MaglevCommands.register(e.getDispatcher()));
         NeoForge.EVENT_BUS.addListener(ServerStartedEvent.class, e -> {
-            if (MaglevConfig.BOOST.get()) CreateSpeed.apply(MaglevConfig.TOP_SPEED.get(), MaglevConfig.ACCELERATION.get());
+            if (MaglevConfig.BOOST.get()) CreateSpeed.apply(MaglevConfig.TOP_SPEED.get(), MaglevConfig.ACCELERATION.get(), MaglevConfig.MANUAL_SPEED.get());
         });
     }
 

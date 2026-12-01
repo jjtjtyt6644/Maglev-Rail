@@ -18,7 +18,7 @@ public final class CreateSpeed {
     private CreateSpeed() {}
 
     /** @return true if Create's config was found and updated */
-    public static boolean apply(double topSpeed, double acceleration) {
+    public static boolean apply(double topSpeed, double acceleration, double manualSpeed) {
         if (!ModList.get().isLoaded("create")) return false;
         try {
             Class<?> all = Class.forName("com.simibubi.create.infrastructure.config.AllConfigs");
@@ -27,9 +27,9 @@ public final class CreateSpeed {
             boolean ok = set(trains, "trainTopSpeed", topSpeed)
                     & set(trains, "trainTurningTopSpeed", Math.max(14.0, topSpeed * 0.4))
                     & set(trains, "trainAcceleration", acceleration)
-                    & set(trains, "manualTrainSpeedModifier", 1.0);
+                    & set(trains, "manualTrainSpeedModifier", Math.min(1.0, manualSpeed / topSpeed));
             save(all);
-            LOG.info("[Maglev] Create train speed set to {} b/s, accel {} (all values set: {})", topSpeed, acceleration, ok);
+            LOG.info("[Maglev] Create train speed set to {} b/s (manual {}), accel {} (all values set: {})", topSpeed, Math.min(topSpeed, manualSpeed), acceleration, ok);
             return ok;
         } catch (Throwable t) {
             LOG.warn("[Maglev] Couldn't change Create's train speed: {}", t.toString());
