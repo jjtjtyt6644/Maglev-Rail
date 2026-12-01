@@ -24,41 +24,49 @@
 
 ## ✨ Features
 
-- 🚄 **`/maglev build`** builds everything for you:
-  - a start station with a canopy, a safety line and a station block that's already bound to the track
-  - a **121-block, 4-car train** styled after Japan's L0 Series: a long tapered nose at both ends, a blue stripe, panoramic windows and a sky-light roof
-  - an **elevated U-shaped guideway** with alternating blue/red magnet coils in the walls, glowing guide strips and concrete piers. It goes through mountains and over oceans.
-  - the line **builds itself 8 km east**, one 32-block piece every half second. It loads the terrain first so no piece is ever skipped, keeps going after a restart, and puts a terminal station at the far end
-  - clears a margin around the line (2 blocks beside the walls, 7 blocks of headroom) so trees and hills never clip the train
-- 🚉 **Stations everywhere**: a stop with its own platform every 2 km, and every station is **named automatically** (Maglev West, Azure Junction, Scarlet Pass, ... Maglev East), with signs
-- 🤖 **Autodrive**: a ready-made **Maglev Autopilot** schedule and a villager conductor already in the cab. The train shuttles between the two stations by itself while you sit back and watch the scenery.
-- ⚡ **Fast**: raises Create's train limits to **100 blocks/s (360 km/h)**. You can change it with `/maglev speed`.
-- 🧲 **Floats**: the guideway walls hide the wheels, and magnetic sparks crackle under every train.
-- 🔧 **Alex's Caves fix**: magnetic levitation rails no longer freeze your minecart or fling you off it on 1.21.1.
+- 🖥️ **Maglev window**: press **N** (or type `/maglev`) for a Magma-style window with tabs:
+  - **Line**: build, extend, pause and repair, with a progress bar
+  - **Train**: start the autopilot, and see live status for every train
+  - **Stations**: rename and teleport to stations
+  - **Settings**: top speed, manual driving speed, acceleration, stop time and the speed boost
+  - **Guide**: step-by-step help
+  - **Updates**: version check and one-click updates from GitHub
+- 🚄 **One-click line**:
+  - a start station with a canopy and a station block that's already bound to the track
+  - a **121-block, 4-car, 5-wide bullet train** styled after Japan's L0 Series: a long tapered nose, floor-to-ceiling windows, a glass roof strip and two seat rows
+  - an **elevated U-shaped guideway** with alternating blue/red magnet coils, glowing guide strips and piers
+  - **8 km built automatically**, with terrain loaded first so no piece is ever skipped. It keeps going after a restart.
+- 🚉 **A station every 2 km**: stations are **named automatically** and work **in both directions**, and you can rename them in the window
+- 🤖 **Autopilot**: press **Start** and the train shuttles **back and forth** between all stations, with a **fixed stop time** at each and **doors that open** at every stop. Running trains pick up new stations, names and stop times by themselves.
+- 🔥 **Conductors that can't die**: Blaze Burners sit beside the cab controls, out of your way when you drive yourself
+- ⚡ **Fast**: up to **100 blocks/s (360 km/h)** on autopilot, with manual driving capped (default 40) so standing players don't get left behind
+- 🧲 **Floats**: hidden wheels and magnetic sparks under the train
+- 🔧 **Alex's Caves fix**: magnetic levitation rails no longer freeze or fling minecarts on 1.21.1
 
 ## 🎮 Commands
 
-Needs operator / cheats (permission level 2).
+Needs operator / cheats (permission level 2). Every button in the window runs one of these.
 
 | Command | What it does |
 |---|---|
-| `/maglev` | Opens the **clickable menu**: build, extend, pause, repair, speed presets, autopilot, and the station list with teleport buttons |
-| `/maglev build` | Builds the station + train where you stand (heading **east**, on your **south** side), then lays 8 km of guideway |
-| `/maglev more` | Extends the line another 4 km |
-| `/maglev autopilot` | Gives a schedule that stops at **every** station, there and back |
-| `/maglev stop` | Pauses the guideway builder (`/maglev more` resumes) |
-| `/maglev check` | Stand next to the track: walks the whole line and repairs any missing pieces |
-| `/maglev speed <blocks/s>` | Sets train top speed (e.g. `150`) |
+| `/maglev` | Opens the window (or a clickable chat menu for players without the mod) |
+| `/maglev build` | Builds the station and train where you stand (heading **east**, on your **south** side), then lays 8 km of line |
+| `/maglev start` | Assembles the train and switches the autopilot on (or updates the autopilot on running trains) |
+| `/maglev status` | Shows each train: where it's going, its speed, and its conductors |
+| `/maglev more` / `stop` | Extends the line by 4 km / pauses the builder |
+| `/maglev check` | Stand next to the track: repairs any missing pieces of the line |
+| `/maglev rename <n> <name>` | Renames station number *n* (both directions and the sign) |
+| `/maglev speed` / `manualspeed` / `accel` / `wait` / `boost` | Settings |
+| `/maglev autopilot` | Gives a schedule item, if you'd rather apply it by hand |
 
 ## 🚀 Quick start
 
-1. Stand on open ground, ideally somewhere a bit high, and type **`/maglev`** to open the menu.
-2. Click **[Build here]**. Wait for the station, train and line to build (chat shows progress). Stations are added and named as the line grows.
-3. Right-click the **station block** in the start platform and press **Assemble Train**.
-4. Click **[Get Autopilot]** in the menu, then right-click the **Conductor** villager in the front cab with it.
-5. **Sit in a seat** (right-click it) and enjoy the ride. 🎢 If you stand at full speed, the train leaves you behind.
+1. Stand on open ground (somewhere high is best) and press **N**.
+2. **Line → Build here**. Wait while the station, train and line build.
+3. **Train → Start**. The train assembles and drives itself.
+4. Walk in through a door and **sit in a seat**. 🎢
 
-To drive it yourself instead, right-click the **controls** in either cab and use **W/S**.
+To drive it yourself, right-click the **middle** controls in a cab and use **W/S**.
 
 ## 📦 Install
 
@@ -77,6 +85,7 @@ Create and Alex's Caves are optional dependencies, so the mod won't crash withou
 | `boostCreateTrains` | `true` | Apply the speed values to Create when the server starts |
 | `topSpeed` | `100.0` | Train top speed in blocks/s |
 | `acceleration` | `10.0` | Blocks/s² |
+| `stationWaitSeconds` | `20` | Autopilot stop time at each station |
 | `manualSpeed` | `40.0` | Top speed when you drive yourself. Standing players get left behind above ~40 |
 
 ## 🛠 Building from source

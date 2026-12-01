@@ -1,0 +1,287 @@
+package dev.maglevfix;
+
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.util.Map;
+import java.util.UUID;
+import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.TagParser;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.block.entity.BlockEntity;
+
+/**
+ * /maglev start: assembles the train sitting at Maglev West and puts the autopilot schedule straight into it.
+ * Uses MethodHandles (not plain reflection) so only the exact Create members we touch get loaded - plain
+ * reflection on StationBlockEntity drags in Create's optional ComputerCraft classes and crashes without CC.
+ */
+public final class MaglevStart {
+    private MaglevStart() {}
+
+    private static final String P = "com.simibubi.create.";
+
+    public static int run(CommandSourceStack src) {
+        BuilderJob j = BuilderJob.of(src.getServer());
+        BuilderJob.Station west = j.stations.stream().filter(s -> !s.twin).findFirst().orElse(null);
+        if (west == null) { src.sendFailure(Component.literal("No maglev line yet - use /maglev build first.")); return 0; }
+        ServerLevel lvl = src.getLevel();
+        BlockPos p = west.pos();
+        lvl.getChunk(p);
+        BlockEntity be = lvl.getBlockEntity(p);
+        try {
+            Class<?> sbe = Class.forName(P + "content.trains.station.StationBlockEntity");
+            Class<?> gs = Class.forName(P + "content.trains.station.GlobalStation");
+            Class<?> train = Class.forName(P + "content.trains.entity.Train");
+            Class<?> runtimeCls = Class.forName(P + "content.trains.schedule.ScheduleRuntime");
+            Class<?> scheduleCls = Class.forName(P + "content.trains.schedule.Schedule");
+            Class<?> assemblyEx = Class.forName(P + "content.contraptions.AssemblyException");
+            if (!sbe.isInstance(be)) {
+                src.sendFailure(Component.literal("Couldn't find the start station block at " + p.toShortString() + "."));
+                return 0;
+            }
+            Object station = virt(sbe, "getStation", gs).invoke(be);
+            if (station == null) { src.sendFailure(Component.literal("The station isn't ready yet - wait a few seconds and try again.")); return 0; }
+            MethodHandle presentTrain = virt(gs, "getPresentTrain", train);
+            Object t = presentTrain.invoke(station);
+            if (t == null) t = refreshRunningTrains(src, station, train, gs, lvl, j);
+            if (t == REFRESHED) return 1;
+            if (t == null) {
+                virt(sbe, "enterAssemblyMode", boolean.class, ServerPlayer.class).invoke(be, (ServerPlayer) null);
+                Entity e = src.getEntity();
+                virt(sbe, "assemble", void.class, UUID.class).invoke(be, e != null ? e.getUUID() : new UUID(0, 0));
+                Object err = MethodHandles.privateLookupIn(sbe, MethodHandles.lookup()).findGetter(sbe, "lastException", assemblyEx).invoke(be);
+                if (err != null) {
+                    Component msg = (Component) MethodHandles.publicLookup().findGetter(assemblyEx, "component", Component.class).invoke(err);
+                    src.sendFailure(Component.literal("Assembly failed: ").append(msg));
+                    return 0;
+                }
+                t = presentTrain.invoke(station);
+                if (t == null) {   // fall back to: the train whose current station is this one
+                    Class<?> create = Class.forName(P + "Create");
+                    Class<?> mgr = Class.forName(P + "content.trains.GlobalRailwayManager");
+                    Object railways = MethodHandles.publicLookup().findStaticGetter(create, "RAILWAYS", mgr).invoke();
+                    Map<?, ?> trains = (Map<?, ?>) MethodHandles.publicLookup().findGetter(mgr, "trains", Map.class).invoke(railways);
+                    MethodHandle cur = virt(train, "getCurrentStation", gs);
+                    for (Object o : trains.values()) if (cur.invoke(o) == station) { t = o; break; }
+                }
+                if (t == null) { src.sendFailure(Component.literal("Assembled, but couldn't find the new train.")); return 0; }
+            }
+            // leave assembly mode: a station in assembly mode blocks every route through it
+            if ((boolean) virt(sbe, "isAssembling", boolean.class).invoke(be))
+                virt(sbe, "exitAssemblyMode", boolean.class).invoke(be);
+            CompoundTag tag = TagParser.parseTag(MaglevMenu.scheduleSnbt(j));
+            Object schedule = MethodHandles.publicLookup().findStatic(scheduleCls, "fromTag",
+                    MethodType.methodType(scheduleCls, HolderLookup.Provider.class, CompoundTag.class)).invoke(lvl.registryAccess(), tag);
+            Object runtime = MethodHandles.publicLookup().findGetter(train, "runtime", runtimeCls).invoke(t);
+            virt(runtimeCls, "setSchedule", void.class, scheduleCls, boolean.class).invoke(runtime, schedule, false);
+            src.sendSuccess(() -> Component.literal("Train assembled and running on autopilot! Sit in a seat and enjoy the ride.")
+                    .withStyle(ChatFormatting.GREEN), true);
+            return 1;
+        } catch (Throwable ex) {
+            src.sendFailure(Component.literal("Couldn't start the train: " + ex));
+            return 0;
+        }
+    }
+
+    /** /maglev status: one line per train - conductors, autopilot state, current stop, speed. */
+    public static int status(CommandSourceStack src) {
+        try {
+            Class<?> create = Class.forName(P + "Create");
+            Class<?> mgr = Class.forName(P + "content.trains.GlobalRailwayManager");
+            Class<?> train = Class.forName(P + "content.trains.entity.Train");
+            Class<?> runtimeCls = Class.forName(P + "content.trains.schedule.ScheduleRuntime");
+            Class<?> gs = Class.forName(P + "content.trains.station.GlobalStation");
+            Class<?> nav = Class.forName(P + "content.trains.entity.Navigation");
+            MethodHandles.Lookup pub = MethodHandles.publicLookup();
+            Object railways = pub.findStaticGetter(create, "RAILWAYS", mgr).invoke();
+            Map<?, ?> trains = (Map<?, ?>) pub.findGetter(mgr, "trains", Map.class).invoke(railways);
+            if (trains.isEmpty()) { src.sendSystemMessage(Component.literal("No trains.")); return 0; }
+            MethodHandles.Lookup rt = MethodHandles.privateLookupIn(runtimeCls, MethodHandles.lookup());
+            for (Object t : trains.values()) {
+                boolean fwd = (boolean) virt(train, "hasForwardConductor", boolean.class).invoke(t);
+                boolean bwd = (boolean) virt(train, "hasBackwardConductor", boolean.class).invoke(t);
+                double speed = (double) pub.findGetter(train, "speed", double.class).invoke(t);
+                Object runtime = pub.findGetter(train, "runtime", runtimeCls).invoke(t);
+                Object state = rt.findGetter(runtimeCls, "state", Class.forName(P + "content.trains.schedule.ScheduleRuntime$State")).invoke(runtime);
+                int entry = (int) rt.findGetter(runtimeCls, "currentEntry", int.class).invoke(runtime);
+                boolean paused = (boolean) rt.findGetter(runtimeCls, "paused", boolean.class).invoke(runtime);
+                Object cur = virt(train, "getCurrentStation", gs).invoke(t);
+                Object navigation = pub.findGetter(train, "navigation", nav).invoke(t);
+                Object dest = pub.findGetter(nav, "destination", gs).invoke(navigation);
+                MethodHandle name = pub.findGetter(gs, "name", String.class);
+                String line = String.format("conductors front=%s back=%s | autopilot %s entry %d%s | at %s | going to %s | speed %.1f b/s",
+                        fwd, bwd, state, entry, paused ? " (PAUSED)" : "", cur == null ? "-" : name.invoke(cur),
+                        dest == null ? "-" : name.invoke(dest), speed * 20);
+                src.sendSystemMessage(Component.literal(line).withStyle(ChatFormatting.AQUA));
+                // route check: can this train find a path to each station on its graph?
+                Class<?> graphCls = Class.forName(P + "content.trains.graph.TrackGraph");
+                Class<?> ept = Class.forName(P + "content.trains.graph.EdgePointType");
+                Object graph = pub.findGetter(train, "graph", graphCls).invoke(t);
+                Object stationType = pub.findStaticGetter(ept, "STATION", ept).invoke();
+                java.util.Collection<?> pts = (java.util.Collection<?>) virt(graphCls, "getPoints", java.util.Collection.class, ept).invoke(graph, stationType);
+                MethodHandle findPath = virt(nav, "findPathTo", Class.forName(P + "content.trains.graph.DiscoveredPath"), gs, double.class);
+                StringBuilder routes = new StringBuilder("  routes:");
+                for (Object st : pts) {
+                    Object path = findPath.invoke(navigation, st, Double.MAX_VALUE);
+                    routes.append(' ').append(name.invoke(st)).append(path == null ? "=NO" : "=ok");
+                }
+                src.sendSystemMessage(Component.literal(routes.toString()).withStyle(ChatFormatting.GRAY));
+            }
+            return 1;
+        } catch (Throwable ex) {
+            src.sendFailure(Component.literal("Couldn't read train status: " + ex));
+            return 0;
+        }
+    }
+
+    private static final Object REFRESHED = new Object();
+
+    /** Trains already running on this line get the new schedule (after renaming stations / changing stop time). */
+    private static Object refreshRunningTrains(CommandSourceStack src, Object station, Class<?> train, Class<?> gs, ServerLevel lvl,
+                                               BuilderJob j) throws Throwable {
+        Class<?> create = Class.forName(P + "Create");
+        Class<?> mgr = Class.forName(P + "content.trains.GlobalRailwayManager");
+        Class<?> graphCls = Class.forName(P + "content.trains.graph.TrackGraph");
+        Class<?> ept = Class.forName(P + "content.trains.graph.EdgePointType");
+        Class<?> runtimeCls = Class.forName(P + "content.trains.schedule.ScheduleRuntime");
+        Class<?> scheduleCls = Class.forName(P + "content.trains.schedule.Schedule");
+        MethodHandles.Lookup pub = MethodHandles.publicLookup();
+        Object railways = pub.findStaticGetter(create, "RAILWAYS", mgr).invoke();
+        Map<?, ?> trains = (Map<?, ?>) pub.findGetter(mgr, "trains", Map.class).invoke(railways);
+        Object stationType = pub.findStaticGetter(ept, "STATION", ept).invoke();
+        int n = 0;
+        for (Object t : trains.values()) {
+            Object graph = pub.findGetter(train, "graph", graphCls).invoke(t);
+            if (graph == null) continue;
+            java.util.Collection<?> pts = (java.util.Collection<?>) virt(graphCls, "getPoints", java.util.Collection.class, ept).invoke(graph, stationType);
+            if (!pts.contains(station)) continue;
+            Object schedule = pub.findStatic(scheduleCls, "fromTag", MethodType.methodType(scheduleCls, HolderLookup.Provider.class, CompoundTag.class))
+                    .invoke(lvl.registryAccess(), TagParser.parseTag(MaglevMenu.scheduleSnbt(j)));
+            Object runtime = pub.findGetter(train, "runtime", runtimeCls).invoke(t);
+            virt(runtimeCls, "setSchedule", void.class, scheduleCls, boolean.class).invoke(runtime, schedule, false);
+            n++;
+        }
+        if (n == 0) return null;
+        int count = n;
+        src.sendSuccess(() -> Component.literal("Autopilot updated on " + count + " train" + (count == 1 ? "" : "s") + " (stations, names and stop time).")
+                .withStyle(ChatFormatting.GREEN), true);
+        return REFRESHED;
+    }
+
+    /** One readable line per train, for the window and /maglev status. */
+    public static java.util.List<String> statusLines(net.minecraft.server.MinecraftServer s) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        try {
+            Class<?> create = Class.forName(P + "Create");
+            Class<?> mgr = Class.forName(P + "content.trains.GlobalRailwayManager");
+            Class<?> train = Class.forName(P + "content.trains.entity.Train");
+            Class<?> runtimeCls = Class.forName(P + "content.trains.schedule.ScheduleRuntime");
+            Class<?> gs = Class.forName(P + "content.trains.station.GlobalStation");
+            Class<?> nav = Class.forName(P + "content.trains.entity.Navigation");
+            MethodHandles.Lookup pub = MethodHandles.publicLookup();
+            Object railways = pub.findStaticGetter(create, "RAILWAYS", mgr).invoke();
+            Map<?, ?> trains = (Map<?, ?>) pub.findGetter(mgr, "trains", Map.class).invoke(railways);
+            MethodHandles.Lookup rt = MethodHandles.privateLookupIn(runtimeCls, MethodHandles.lookup());
+            MethodHandle name = pub.findGetter(gs, "name", String.class);
+            int i = 1;
+            for (Object t : trains.values()) {
+                double speed = (double) pub.findGetter(train, "speed", double.class).invoke(t);
+                Object runtime = pub.findGetter(train, "runtime", runtimeCls).invoke(t);
+                Object schedule = virt(runtimeCls, "getSchedule", Class.forName(P + "content.trains.schedule.Schedule")).invoke(runtime);
+                boolean paused = (boolean) rt.findGetter(runtimeCls, "paused", boolean.class).invoke(runtime);
+                Object cur = virt(train, "getCurrentStation", gs).invoke(t);
+                Object navigation = pub.findGetter(train, "navigation", nav).invoke(t);
+                Object dest = pub.findGetter(nav, "destination", gs).invoke(navigation);
+                boolean cond = (boolean) virt(train, "hasForwardConductor", boolean.class).invoke(t)
+                        || (boolean) virt(train, "hasBackwardConductor", boolean.class).invoke(t);
+                String what;
+                if (schedule == null) what = "manual (no autopilot)";
+                else if (paused) what = "autopilot paused (someone took the controls)";
+                else if (dest != null) what = "-> " + name.invoke(dest);
+                else if (cur != null) what = "stopped at " + name.invoke(cur);
+                else what = "waiting";
+                out.add("Train " + (i++) + ": " + what + " | " + Math.round(Math.abs(speed) * 20) + " b/s" + (cond ? "" : " | NO CONDUCTOR"));
+            }
+        } catch (Throwable ex) {
+            out.add("Couldn't read trains: " + ex.getClass().getSimpleName());
+        }
+        return out;
+    }
+
+    /**
+     * Give every train that's running on autopilot on this line the up-to-date schedule (new stations, new names,
+     * new stop time), keeping it heading to the same stop. Finds the line by the Maglev West station block position.
+     */
+    public static int refreshLine(net.minecraft.server.MinecraftServer s, BuilderJob j) {
+        BuilderJob.Station west = j.stations.stream().filter(st -> !st.twin).findFirst().orElse(null);
+        if (west == null) return 0;
+        java.util.List<String> order = MaglevMenu.scheduleOrder(j);
+        if (order.size() < 2) return 0;
+        try {
+            Class<?> create = Class.forName(P + "Create");
+            Class<?> mgr = Class.forName(P + "content.trains.GlobalRailwayManager");
+            Class<?> train = Class.forName(P + "content.trains.entity.Train");
+            Class<?> graphCls = Class.forName(P + "content.trains.graph.TrackGraph");
+            Class<?> ept = Class.forName(P + "content.trains.graph.EdgePointType");
+            Class<?> runtimeCls = Class.forName(P + "content.trains.schedule.ScheduleRuntime");
+            Class<?> scheduleCls = Class.forName(P + "content.trains.schedule.Schedule");
+            Class<?> gs = Class.forName(P + "content.trains.station.GlobalStation");
+            Class<?> sbe = Class.forName(P + "content.trains.signal.SingleBlockEntityEdgePoint");
+            Class<?> nav = Class.forName(P + "content.trains.entity.Navigation");
+            MethodHandles.Lookup pub = MethodHandles.publicLookup();
+            Object railways = pub.findStaticGetter(create, "RAILWAYS", mgr).invoke();
+            Map<?, ?> trains = (Map<?, ?>) pub.findGetter(mgr, "trains", Map.class).invoke(railways);
+            Object stationType = pub.findStaticGetter(ept, "STATION", ept).invoke();
+            MethodHandle bePos = pub.findGetter(sbe, "blockEntityPos", BlockPos.class);
+            MethodHandle name = pub.findGetter(gs, "name", String.class);
+            MethodHandle getSchedule = virt(runtimeCls, "getSchedule", scheduleCls);
+            MethodHandle entryGet = pub.findGetter(runtimeCls, "currentEntry", int.class);
+            MethodHandle entrySet = pub.findSetter(runtimeCls, "currentEntry", int.class);
+            BlockPos westPos = west.pos();
+            int n = 0;
+            for (Object t : trains.values()) {
+                Object graph = pub.findGetter(train, "graph", graphCls).invoke(t);
+                if (graph == null) continue;
+                boolean ours = false;
+                for (Object st : (java.util.Collection<?>) virt(graphCls, "getPoints", java.util.Collection.class, ept).invoke(graph, stationType))
+                    if (westPos.equals(bePos.invoke(st))) { ours = true; break; }
+                if (!ours) continue;
+                Object runtime = pub.findGetter(train, "runtime", runtimeCls).invoke(t);
+                Object old = getSchedule.invoke(runtime);
+                if (old == null) continue;   // driven by hand: leave it alone
+                // where is it heading now? (navigation target, else the station it's standing at)
+                Object navigation = pub.findGetter(train, "navigation", nav).invoke(t);
+                Object dest = pub.findGetter(nav, "destination", gs).invoke(navigation);
+                if (dest == null) dest = virt(train, "getCurrentStation", gs).invoke(t);
+                java.util.List<?> oldEntries = (java.util.List<?>) pub.findGetter(scheduleCls, "entries", java.util.List.class).invoke(old);
+                double frac = oldEntries.isEmpty() ? 0 : (int) entryGet.invoke(runtime) / (double) oldEntries.size();
+                Object schedule = pub.findStatic(scheduleCls, "fromTag", MethodType.methodType(scheduleCls, HolderLookup.Provider.class, CompoundTag.class))
+                        .invoke(s.overworld().registryAccess(), TagParser.parseTag(MaglevMenu.scheduleSnbt(j)));
+                virt(runtimeCls, "setSchedule", void.class, scheduleCls, boolean.class).invoke(runtime, schedule, false);
+                if (dest != null) {   // same stop as before; if a name appears twice (there and back), pick the matching leg
+                    String target = (String) name.invoke(dest);
+                    int best = -1;
+                    for (int k = 0; k < order.size(); k++)
+                        if (order.get(k).equals(target) && (best < 0 || Math.abs(k / (double) order.size() - frac) < Math.abs(best / (double) order.size() - frac)))
+                            best = k;
+                    if (best >= 0) entrySet.invoke(runtime, best);
+                }
+                n++;
+            }
+            return n;
+        } catch (Throwable ex) {
+            return 0;
+        }
+    }
+
+    private static MethodHandle virt(Class<?> c, String name, Class<?> ret, Class<?>... args) throws ReflectiveOperationException {
+        return MethodHandles.publicLookup().findVirtual(c, name, MethodType.methodType(ret, args));
+    }
+}

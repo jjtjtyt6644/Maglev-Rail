@@ -34,7 +34,6 @@ setblock ~24 ~2 ~9 alexscaves:magnetic_light[facing=up]
 fill ~0 ~0 ~1 ~31 ~8 ~2 air
 fill ~0 ~-1 ~1 ~31 ~1 ~2 minecraft:smooth_quartz
 fill ~0 ~1 ~3 ~31 ~1 ~3 minecraft:yellow_concrete
-fill ~0 ~1 ~4 ~31 ~1 ~4 minecraft:smooth_quartz_slab[type=top]
 setblock ~0 ~6 ~2 alexscaves:magnetic_light[facing=down]
 fill ~4 ~2 ~1 ~4 ~6 ~1 minecraft:quartz_pillar
 setblock ~8 ~6 ~2 alexscaves:magnetic_light[facing=down]

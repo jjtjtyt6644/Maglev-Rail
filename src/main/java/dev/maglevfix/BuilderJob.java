@@ -38,6 +38,9 @@ public final class BuilderJob extends SavedData {
     /** stations along the line, west to east */
     final java.util.List<Station> stations = new java.util.ArrayList<>();
     private int nextName;
+    /** stations or stop time changed: trains on autopilot need the new schedule */
+    private boolean scheduleDirty;
+    public static void markScheduleDirty(MinecraftServer s) { get(s).scheduleDirty = true; }
 
     /**
      * A station block. Create stations only accept trains coming from ONE direction, so every stop has a pair:
@@ -64,6 +67,34 @@ public final class BuilderJob extends SavedData {
     int left() { return left; }
     int built() { return built; }
     boolean hasLine() { return hasLine; }
+    boolean isPreparing() { return phase == 1; }
+
+    /** Rename stop number 'index' (1 = Maglev West end). Updates Create's stations (both directions) and the sign. */
+    public static String rename(MinecraftServer s, int index, String newName) {
+        BuilderJob j = get(s);
+        newName = newName.replaceAll("[\"'\\\\]", "").trim();
+        if (newName.isEmpty() || newName.length() > 32) return "Name must be 1-32 characters.";
+        java.util.List<Station> mains = j.stations.stream().filter(st -> !st.twin).toList();
+        if (index < 1 || index > mains.size()) return "No station number " + index + ".";
+        for (Station st : mains) if (st.name.equalsIgnoreCase(newName)) return "There's already a station called " + newName + ".";
+        Station main = mains.get(index - 1);
+        String old = main.name;
+        for (Station st : j.stations) if (st.name.equals(old) && Math.abs(st.x - main.x) <= 4) { st.name = newName; st.named = false; }
+        ServerLevel lvl = j.level(s);
+        if (lvl != null) {   // rewrite the platform sign(s) near the station
+            for (int dx = -40; dx <= 40; dx++) {
+                BlockPos sp = new BlockPos(main.x + dx, main.y + 1, main.z);
+                lvl.getChunk(sp);
+                if (lvl.getBlockState(sp).getBlock() instanceof net.minecraft.world.level.block.SignBlock) {
+                    CommandSourceStack at = s.createCommandSourceStack().withLevel(lvl).withSuppressedOutput().withPermission(2);
+                    s.getCommands().performPrefixedCommand(at, "data merge block " + sp.getX() + " " + sp.getY() + " " + sp.getZ()
+                            + " {front_text:{messages:['\"\"','\"" + newName.toUpperCase() + "\"','\"\"','\"\"']}}");
+                }
+            }
+        }
+        j.setDirty();
+        return null;
+    }
 
     private String nextName() {
         String n = nextName < NAMES.length ? NAMES[nextName] : "Maglev Stop " + (nextName + 1);
@@ -118,7 +149,14 @@ public final class BuilderJob extends SavedData {
         BuilderJob j = get(s);
         if (j.phase == 1) j.prepare(s);
         else if (j.left > 0) j.step(s);
-        if (s.getTickCount() % 20 == 0) j.nameStations(s);
+        if (s.getTickCount() % 20 == 0) {
+            j.nameStations(s);
+            if (j.scheduleDirty && j.stations.stream().allMatch(st -> st.named && st.placed)) {
+                j.scheduleDirty = false;
+                int n = MaglevStart.refreshLine(s, j);
+                if (n > 0) broadcast(s, "Autopilot updated on " + n + " train" + (n == 1 ? "" : "s") + ".", ChatFormatting.GRAY);
+            }
+        }
     }
 
     /** Create only creates the station a few ticks after the block is placed, so keep trying until it takes the name. */
@@ -144,6 +182,7 @@ public final class BuilderJob extends SavedData {
                 Object ok = be.getClass().getMethod("updateName", String.class).invoke(be, st.name);
                 if (Boolean.TRUE.equals(ok)) {
                     st.named = true;
+                    scheduleDirty = true;
                     if (!isNearHead(p)) lvl.setChunkForced(p.getX() >> 4, p.getZ() >> 4, false);
                     setDirty();
                 }

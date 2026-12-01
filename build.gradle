@@ -3,7 +3,7 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.148'
 }
 
-version = '2.2.2'
+version = '2.4.0'
 group = 'dev.maglevfix'
 base { archivesName = "maglevrail-1.21.1" }
 
@@ -18,6 +18,8 @@ neoForge {
     runs {
         // dev-only test server (run/ has Create + Alex's Caves + Citadel in run/mods)
         server { server(); programArgument '--nogui' }
+        // dev-only test client (own folder), joins the test server directly
+        client { client(); gameDirectory = project.file('run-client'); programArguments.addAll('--quickPlayMultiplayer', 'localhost:25598') }
     }
     mods {
         maglevfix { sourceSet(sourceSets.main) }

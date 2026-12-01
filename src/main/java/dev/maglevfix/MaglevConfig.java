@@ -9,6 +9,7 @@ public final class MaglevConfig {
     public static final ModConfigSpec.DoubleValue TOP_SPEED;
     public static final ModConfigSpec.DoubleValue ACCELERATION;
     public static final ModConfigSpec.DoubleValue MANUAL_SPEED;
+    public static final ModConfigSpec.IntValue STATION_WAIT;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -21,6 +22,8 @@ public final class MaglevConfig {
         MANUAL_SPEED = b.comment("Top speed when YOU drive with the controls (blocks/second). Players standing on a train",
                         "get left behind above ~40, so keep this lower than topSpeed. Autopilot (schedules) uses topSpeed.")
                 .defineInRange("manualSpeed", 40.0, 5.0, 1000.0);
+        STATION_WAIT = b.comment("Autopilot: seconds the train waits (doors open) at every station before leaving.")
+                .defineInRange("stationWaitSeconds", 20, 3, 600);
         SPEC = b.build();
     }
 

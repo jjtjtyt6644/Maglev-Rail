@@ -30,6 +30,11 @@ public class MaglevFix {
 
     public MaglevFix(IEventBus modBus, ModContainer container) {
         container.registerConfig(ModConfig.Type.SERVER, MaglevConfig.SPEC);
+        modBus.addListener(net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent.class, e ->
+                e.registrar("1").optional().playToClient(MenuPayload.TYPE, MenuPayload.CODEC,
+                        (payload, ctx) -> ctx.enqueueWork(() -> dev.maglevfix.client.MaglevClient.receive(payload.json()))));
+        if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT)
+            dev.maglevfix.client.MaglevClient.init(modBus);
         NeoForge.EVENT_BUS.addListener(EntityTickEvent.Pre.class, MaglevFix::pre);
         NeoForge.EVENT_BUS.addListener(EntityTickEvent.Post.class, MaglevFix::post);
         NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.tick.ServerTickEvent.Post.class, LineChecker::tick);

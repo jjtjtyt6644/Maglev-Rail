@@ -47,7 +47,13 @@ public final class MaglevMenu {
             m.append(button("[" + v + "]", "/maglev speed " + v, v + " blocks/s = " + Math.round(v * 3.6) + " km/h")).append(" ");
         m.append(suggest("[custom]", "/maglev speed ", "Type your own speed")).append("\n");
 
-        m.append(button("[Get Autopilot]", "/maglev autopilot", "A schedule that stops at every station, there and back. Right-click the Conductor with it."))
+        m.append(gray("Stop time at stations (now " + MaglevConfig.STATION_WAIT.get() + " s): "));
+        for (int v : new int[]{10, 20, 30, 60})
+            m.append(button("[" + v + "s]", "/maglev wait " + v, "Autopilot waits " + v + " seconds at every station (get a new Autopilot after changing)")).append(" ");
+        m.append(suggest("[custom]", "/maglev wait ", "Type your own stop time in seconds")).append("\n");
+
+        m.append(button("[Start train]", "/maglev start", "Assemble the train at Maglev West and switch on the autopilot - no clicking needed"))
+         .append(" ").append(button("[Get Autopilot]", "/maglev autopilot", "A schedule that stops at every station, there and back. Right-click the Blaze Burner (conductor) behind the front controls with it."))
          .append(gray("  (sit in a seat when it goes fast!)\n"));
 
         if (!j.stations.isEmpty()) {
@@ -72,20 +78,35 @@ public final class MaglevMenu {
             src.sendFailure(Component.literal("Need at least 2 stations - build the line first (it adds stations as it goes)."));
             return 0;
         }
-        java.util.List<String> order = new java.util.ArrayList<>();
-        for (BuilderJob.Station st : mains) order.add(st.name);
-        for (int i = mains.size() - 2; i >= 1; i--) order.add(mains.get(i).name);
+        String sb = scheduleSnbt(j);
+        src.getServer().getCommands().performPrefixedCommand(src,
+                "give @s create:schedule[create:train_schedule=" + sb + ",minecraft:custom_name='\"Maglev Autopilot\"'] 1");
+        src.sendSuccess(() -> Component.literal("Autopilot: " + mains.size() + " stations, " + MaglevConfig.STATION_WAIT.get() + " s stop at each, back and forth forever. Right-click the Blaze Burner (conductor) behind the front controls with it, then sit down.")
+                .withStyle(ChatFormatting.AQUA), false);
+        return 1;
+    }
+
+    /** Schedule SNBT: every station west -> east -> back, waiting the configured time at each. */
+    static String scheduleSnbt(BuilderJob j) {
+        java.util.List<String> order = scheduleOrder(j);
         StringBuilder sb = new StringBuilder("{Entries:[");
         for (int i = 0; i < order.size(); i++) {
             if (i > 0) sb.append(',');
             sb.append("{Instruction:{Id:\"create:destination\",Data:{Text:\"").append(order.get(i).replace("\"", ""))
-              .append("\"}},Conditions:[[{Id:\"create:delay\",Data:{Value:15,TimeUnit:1}}]]}");
+              .append("\"}},Conditions:[[{Id:\"create:delay\",Data:{Value:" + MaglevConfig.STATION_WAIT.get() + ",TimeUnit:1}}]]}");
         }
         sb.append("],Cyclic:1b}");
-        src.getServer().getCommands().performPrefixedCommand(src,
-                "give @s create:schedule[create:train_schedule=" + sb + ",minecraft:custom_name='\"Maglev Autopilot\"'] 1");
-        src.sendSuccess(() -> Component.literal("Autopilot covers " + mains.size() + " stations. Right-click the Conductor in the front cab with it, then sit down.")
-                .withStyle(ChatFormatting.AQUA), false);
-        return 1;
+        return sb.toString();
+    }
+
+    /** Stop order: every station west -> east -> back west, starting with the stop AFTER Maglev West. */
+    static java.util.List<String> scheduleOrder(BuilderJob j) {
+        java.util.List<BuilderJob.Station> mains = j.stations.stream().filter(st -> !st.twin).toList();
+        java.util.List<String> order = new java.util.ArrayList<>();
+        for (BuilderJob.Station st : mains) order.add(st.name);
+        for (int i = mains.size() - 2; i >= 1; i--) order.add(mains.get(i).name);
+        // start with the NEXT stop: Create can't path to the station the train is already standing at
+        if (order.size() > 1) order.add(order.remove(0));
+        return order;
     }
 }

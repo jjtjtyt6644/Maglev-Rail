@@ -14,9 +14,46 @@ public final class MaglevCommands {
     public static void register(CommandDispatcher<CommandSourceStack> d) {
         d.register(Commands.literal("maglev")
                 .requires(s -> s.hasPermission(2))
-                .executes(c -> MaglevMenu.show(c.getSource()))
-                .then(Commands.literal("menu").executes(c -> MaglevMenu.show(c.getSource())))
+                .executes(c -> MaglevData.open(c.getSource()))
+                .then(Commands.literal("menu").executes(c -> MaglevData.open(c.getSource())))
+                .then(Commands.literal("chat").executes(c -> MaglevMenu.show(c.getSource())))
+                .then(Commands.literal("rename")
+                        .then(Commands.argument("station", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
+                                .then(Commands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                                        .executes(c -> {
+                                            String err = BuilderJob.rename(c.getSource().getServer(),
+                                                    com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "station"),
+                                                    com.mojang.brigadier.arguments.StringArgumentType.getString(c, "name"));
+                                            if (err != null) { c.getSource().sendFailure(Component.literal(err)); return 0; }
+                                            c.getSource().sendSuccess(() -> Component.literal("Station renamed. Trains on autopilot update automatically.")
+                                                    .withStyle(ChatFormatting.AQUA), true);
+                                            return 1;
+                                        }))))
+                .then(Commands.literal("manualspeed")
+                        .then(Commands.argument("blocksPerSecond", DoubleArgumentType.doubleArg(5, 1000)).executes(c -> {
+                            MaglevConfig.MANUAL_SPEED.set(DoubleArgumentType.getDouble(c, "blocksPerSecond")); MaglevConfig.SPEC.save();
+                            CreateSpeed.apply(MaglevConfig.TOP_SPEED.get(), MaglevConfig.ACCELERATION.get(), MaglevConfig.MANUAL_SPEED.get());
+                            c.getSource().sendSuccess(() -> Component.literal("Manual driving speed set.").withStyle(ChatFormatting.AQUA), true);
+                            return 1;
+                        })))
+                .then(Commands.literal("accel")
+                        .then(Commands.argument("blocksPerSecond2", DoubleArgumentType.doubleArg(1, 200)).executes(c -> {
+                            MaglevConfig.ACCELERATION.set(DoubleArgumentType.getDouble(c, "blocksPerSecond2")); MaglevConfig.SPEC.save();
+                            CreateSpeed.apply(MaglevConfig.TOP_SPEED.get(), MaglevConfig.ACCELERATION.get(), MaglevConfig.MANUAL_SPEED.get());
+                            c.getSource().sendSuccess(() -> Component.literal("Acceleration set.").withStyle(ChatFormatting.AQUA), true);
+                            return 1;
+                        })))
+                .then(Commands.literal("boost")
+                        .then(Commands.argument("on", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(c -> {
+                            boolean on = com.mojang.brigadier.arguments.BoolArgumentType.getBool(c, "on");
+                            MaglevConfig.BOOST.set(on); MaglevConfig.SPEC.save();
+                            if (on) CreateSpeed.apply(MaglevConfig.TOP_SPEED.get(), MaglevConfig.ACCELERATION.get(), MaglevConfig.MANUAL_SPEED.get());
+                            c.getSource().sendSuccess(() -> Component.literal(on ? "Speed boost ON." : "Speed boost OFF (takes effect after a restart).").withStyle(ChatFormatting.AQUA), true);
+                            return 1;
+                        })))
                 .then(Commands.literal("autopilot").executes(c -> MaglevMenu.autopilot(c.getSource())))
+                .then(Commands.literal("start").executes(c -> MaglevStart.run(c.getSource())))
+                .then(Commands.literal("status").executes(c -> MaglevStart.status(c.getSource())))
                 .then(Commands.literal("build").executes(c -> {
                     BuilderJob.start(c.getSource(), net.minecraft.core.BlockPos.containing(c.getSource().getPosition()));
                     return 1;
@@ -28,6 +65,17 @@ public final class MaglevCommands {
                 }))
                 .then(Commands.literal("stop").executes(c -> { BuilderJob.stop(c.getSource().getServer()); return 1; }))
                 .then(Commands.literal("check").executes(c -> LineChecker.start(c.getSource())))
+                .then(Commands.literal("wait")
+                        .then(Commands.argument("seconds", com.mojang.brigadier.arguments.IntegerArgumentType.integer(3, 600))
+                                .executes(c -> {
+                                    int v = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "seconds");
+                                    MaglevConfig.STATION_WAIT.set(v);
+                                    MaglevConfig.SPEC.save();
+                                    BuilderJob.markScheduleDirty(c.getSource().getServer());
+                                    c.getSource().sendSuccess(() -> Component.literal("Trains will stop " + v + " s at every station (running trains update automatically).")
+                                            .withStyle(ChatFormatting.AQUA), true);
+                                    return 1;
+                                })))
                 .then(Commands.literal("speed")
                         .then(Commands.argument("blocksPerSecond", DoubleArgumentType.doubleArg(10, 1000))
                                 .executes(c -> {
