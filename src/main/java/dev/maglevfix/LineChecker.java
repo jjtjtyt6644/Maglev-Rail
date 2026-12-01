@@ -56,6 +56,7 @@ public final class LineChecker {
 
     /** @return true when done */
     private boolean step() {
+        BuilderJob.sweep(src.getServer(), level, Math.min(x, x + dir * PER_TICK), Math.max(x, x + dir * PER_TICK), y, z - 6);
         for (int i = 0; i < PER_TICK; i++) {
             BlockPos p = new BlockPos(x, y, z);
             level.getChunk(p);   // load/generate if needed
@@ -94,7 +95,7 @@ public final class LineChecker {
     private void finish() {
         int len = east - west + 1;
         String msg = repaired == 0
-                ? "Line OK: " + len + " blocks of unbroken track (x " + west + " to " + east + ")."
+                ? "Line OK: " + len + " blocks of unbroken track (x " + west + " to " + east + "), loose items cleared."
                 : "Fixed " + repaired + " broken piece" + (repaired == 1 ? "" : "s") + ". Line is now " + len + " blocks (x " + west + " to " + east + ").";
         src.sendSuccess(() -> Component.literal(msg).withStyle(repaired == 0 ? ChatFormatting.GREEN : ChatFormatting.GOLD), false);
         src.sendSuccess(() -> Component.literal("Autopilot needs both stations named exactly 'Maglev West' and 'Maglev East' (capital M and W/E).")

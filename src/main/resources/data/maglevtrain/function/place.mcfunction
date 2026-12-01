@@ -1,5 +1,30 @@
 # ===== start station section =====
 fill ~-2 ~0 ~1 ~255 ~7 ~11 air
+fill ~-2 ~8 ~1 ~61 ~23 ~11 minecraft:sandstone replace minecraft:sand
+fill ~-2 ~8 ~1 ~61 ~23 ~11 minecraft:red_sandstone replace minecraft:red_sand
+fill ~-2 ~8 ~1 ~61 ~23 ~11 minecraft:stone replace minecraft:gravel
+fill ~-2 ~8 ~1 ~61 ~23 ~11 minecraft:sandstone replace minecraft:suspicious_sand
+fill ~-2 ~8 ~1 ~61 ~23 ~11 minecraft:stone replace minecraft:suspicious_gravel
+fill ~62 ~8 ~1 ~125 ~23 ~11 minecraft:sandstone replace minecraft:sand
+fill ~62 ~8 ~1 ~125 ~23 ~11 minecraft:red_sandstone replace minecraft:red_sand
+fill ~62 ~8 ~1 ~125 ~23 ~11 minecraft:stone replace minecraft:gravel
+fill ~62 ~8 ~1 ~125 ~23 ~11 minecraft:sandstone replace minecraft:suspicious_sand
+fill ~62 ~8 ~1 ~125 ~23 ~11 minecraft:stone replace minecraft:suspicious_gravel
+fill ~126 ~8 ~1 ~189 ~23 ~11 minecraft:sandstone replace minecraft:sand
+fill ~126 ~8 ~1 ~189 ~23 ~11 minecraft:red_sandstone replace minecraft:red_sand
+fill ~126 ~8 ~1 ~189 ~23 ~11 minecraft:stone replace minecraft:gravel
+fill ~126 ~8 ~1 ~189 ~23 ~11 minecraft:sandstone replace minecraft:suspicious_sand
+fill ~126 ~8 ~1 ~189 ~23 ~11 minecraft:stone replace minecraft:suspicious_gravel
+fill ~190 ~8 ~1 ~253 ~23 ~11 minecraft:sandstone replace minecraft:sand
+fill ~190 ~8 ~1 ~253 ~23 ~11 minecraft:red_sandstone replace minecraft:red_sand
+fill ~190 ~8 ~1 ~253 ~23 ~11 minecraft:stone replace minecraft:gravel
+fill ~190 ~8 ~1 ~253 ~23 ~11 minecraft:sandstone replace minecraft:suspicious_sand
+fill ~190 ~8 ~1 ~253 ~23 ~11 minecraft:stone replace minecraft:suspicious_gravel
+fill ~254 ~8 ~1 ~255 ~23 ~11 minecraft:sandstone replace minecraft:sand
+fill ~254 ~8 ~1 ~255 ~23 ~11 minecraft:red_sandstone replace minecraft:red_sand
+fill ~254 ~8 ~1 ~255 ~23 ~11 minecraft:stone replace minecraft:gravel
+fill ~254 ~8 ~1 ~255 ~23 ~11 minecraft:sandstone replace minecraft:suspicious_sand
+fill ~254 ~8 ~1 ~255 ~23 ~11 minecraft:stone replace minecraft:suspicious_gravel
 fill ~-2 ~-1 ~3 ~255 ~-1 ~9 minecraft:light_gray_concrete
 fill ~-2 ~-2 ~4 ~255 ~-2 ~8 minecraft:gray_concrete keep
 fill ~0 ~-3 ~6 ~1 ~-30 ~6 minecraft:light_gray_concrete keep
@@ -704,12 +729,12 @@ setblock ~32 ~1 ~7 minecraft:white_concrete
 setblock ~32 ~1 ~8 minecraft:light_gray_concrete
 setblock ~32 ~2 ~4 minecraft:white_concrete
 setblock ~32 ~2 ~5 minecraft:white_concrete
-setblock ~32 ~2 ~6 minecraft:white_concrete
+setblock ~32 ~2 ~6 create:train_door[facing=east,half=lower,hinge=left,open=false,visible=true]
 setblock ~32 ~2 ~7 minecraft:white_concrete
 setblock ~32 ~2 ~8 minecraft:white_concrete
 setblock ~32 ~3 ~4 minecraft:white_concrete
 setblock ~32 ~3 ~5 minecraft:white_concrete
-setblock ~32 ~3 ~6 minecraft:white_concrete
+setblock ~32 ~3 ~6 create:train_door[facing=east,half=upper,hinge=left,open=false,visible=true]
 setblock ~32 ~3 ~7 minecraft:white_concrete
 setblock ~32 ~3 ~8 minecraft:white_concrete
 setblock ~32 ~4 ~4 minecraft:smooth_quartz_stairs[facing=south]
@@ -717,6 +742,14 @@ setblock ~32 ~4 ~5 minecraft:smooth_quartz
 setblock ~32 ~4 ~6 minecraft:smooth_quartz
 setblock ~32 ~4 ~7 minecraft:smooth_quartz
 setblock ~32 ~4 ~8 minecraft:smooth_quartz_stairs[facing=north]
+setblock ~33 ~1 ~5 minecraft:black_concrete
+setblock ~33 ~1 ~6 minecraft:white_concrete
+setblock ~33 ~1 ~7 minecraft:black_concrete
+setblock ~33 ~2 ~5 minecraft:black_concrete
+setblock ~33 ~2 ~7 minecraft:black_concrete
+setblock ~33 ~3 ~5 minecraft:black_concrete
+setblock ~33 ~3 ~7 minecraft:black_concrete
+setblock ~33 ~4 ~6 minecraft:black_concrete
 setblock ~34 ~1 ~4 minecraft:light_gray_concrete
 setblock ~34 ~1 ~5 minecraft:white_concrete
 setblock ~34 ~1 ~6 minecraft:white_concrete
@@ -724,12 +757,12 @@ setblock ~34 ~1 ~7 minecraft:white_concrete
 setblock ~34 ~1 ~8 minecraft:light_gray_concrete
 setblock ~34 ~2 ~4 minecraft:light_blue_stained_glass
 setblock ~34 ~2 ~5 minecraft:white_concrete
-setblock ~34 ~2 ~6 minecraft:white_concrete
+setblock ~34 ~2 ~6 create:train_door[facing=east,half=lower,hinge=left,open=false,visible=true]
 setblock ~34 ~2 ~7 minecraft:white_concrete
 setblock ~34 ~2 ~8 minecraft:light_blue_stained_glass
 setblock ~34 ~3 ~4 minecraft:glass
 setblock ~34 ~3 ~5 minecraft:white_concrete
-setblock ~34 ~3 ~6 minecraft:white_concrete
+setblock ~34 ~3 ~6 create:train_door[facing=east,half=upper,hinge=left,open=false,visible=true]
 setblock ~34 ~3 ~7 minecraft:white_concrete
 setblock ~34 ~3 ~8 minecraft:glass
 setblock ~34 ~4 ~4 minecraft:smooth_quartz_stairs[facing=south]
@@ -1098,12 +1131,12 @@ setblock ~59 ~1 ~7 minecraft:white_concrete
 setblock ~59 ~1 ~8 minecraft:light_gray_concrete
 setblock ~59 ~2 ~4 minecraft:light_blue_stained_glass
 setblock ~59 ~2 ~5 minecraft:white_concrete
-setblock ~59 ~2 ~6 minecraft:white_concrete
+setblock ~59 ~2 ~6 create:train_door[facing=east,half=lower,hinge=left,open=false,visible=true]
 setblock ~59 ~2 ~7 minecraft:white_concrete
 setblock ~59 ~2 ~8 minecraft:light_blue_stained_glass
 setblock ~59 ~3 ~4 minecraft:glass
 setblock ~59 ~3 ~5 minecraft:white_concrete
-setblock ~59 ~3 ~6 minecraft:white_concrete
+setblock ~59 ~3 ~6 create:train_door[facing=east,half=upper,hinge=left,open=false,visible=true]
 setblock ~59 ~3 ~7 minecraft:white_concrete
 setblock ~59 ~3 ~8 minecraft:glass
 setblock ~59 ~4 ~4 minecraft:smooth_quartz_stairs[facing=south]
@@ -1111,6 +1144,14 @@ setblock ~59 ~4 ~5 minecraft:smooth_quartz
 setblock ~59 ~4 ~6 minecraft:smooth_quartz
 setblock ~59 ~4 ~7 minecraft:smooth_quartz
 setblock ~59 ~4 ~8 minecraft:smooth_quartz_stairs[facing=north]
+setblock ~60 ~1 ~5 minecraft:black_concrete
+setblock ~60 ~1 ~6 minecraft:white_concrete
+setblock ~60 ~1 ~7 minecraft:black_concrete
+setblock ~60 ~2 ~5 minecraft:black_concrete
+setblock ~60 ~2 ~7 minecraft:black_concrete
+setblock ~60 ~3 ~5 minecraft:black_concrete
+setblock ~60 ~3 ~7 minecraft:black_concrete
+setblock ~60 ~4 ~6 minecraft:black_concrete
 setblock ~61 ~1 ~4 minecraft:light_gray_concrete
 setblock ~61 ~1 ~5 minecraft:white_concrete
 setblock ~61 ~1 ~6 minecraft:white_concrete
@@ -1118,12 +1159,12 @@ setblock ~61 ~1 ~7 minecraft:white_concrete
 setblock ~61 ~1 ~8 minecraft:light_gray_concrete
 setblock ~61 ~2 ~4 minecraft:light_blue_stained_glass
 setblock ~61 ~2 ~5 minecraft:white_concrete
-setblock ~61 ~2 ~6 minecraft:white_concrete
+setblock ~61 ~2 ~6 create:train_door[facing=east,half=lower,hinge=left,open=false,visible=true]
 setblock ~61 ~2 ~7 minecraft:white_concrete
 setblock ~61 ~2 ~8 minecraft:light_blue_stained_glass
 setblock ~61 ~3 ~4 minecraft:glass
 setblock ~61 ~3 ~5 minecraft:white_concrete
-setblock ~61 ~3 ~6 minecraft:white_concrete
+setblock ~61 ~3 ~6 create:train_door[facing=east,half=upper,hinge=left,open=false,visible=true]
 setblock ~61 ~3 ~7 minecraft:white_concrete
 setblock ~61 ~3 ~8 minecraft:glass
 setblock ~61 ~4 ~4 minecraft:smooth_quartz_stairs[facing=south]
@@ -1492,12 +1533,12 @@ setblock ~86 ~1 ~7 minecraft:white_concrete
 setblock ~86 ~1 ~8 minecraft:light_gray_concrete
 setblock ~86 ~2 ~4 minecraft:light_blue_stained_glass
 setblock ~86 ~2 ~5 minecraft:white_concrete
-setblock ~86 ~2 ~6 minecraft:white_concrete
+setblock ~86 ~2 ~6 create:train_door[facing=east,half=lower,hinge=left,open=false,visible=true]
 setblock ~86 ~2 ~7 minecraft:white_concrete
 setblock ~86 ~2 ~8 minecraft:light_blue_stained_glass
 setblock ~86 ~3 ~4 minecraft:glass
 setblock ~86 ~3 ~5 minecraft:white_concrete
-setblock ~86 ~3 ~6 minecraft:white_concrete
+setblock ~86 ~3 ~6 create:train_door[facing=east,half=upper,hinge=left,open=false,visible=true]
 setblock ~86 ~3 ~7 minecraft:white_concrete
 setblock ~86 ~3 ~8 minecraft:glass
 setblock ~86 ~4 ~4 minecraft:smooth_quartz_stairs[facing=south]
@@ -1505,6 +1546,14 @@ setblock ~86 ~4 ~5 minecraft:smooth_quartz
 setblock ~86 ~4 ~6 minecraft:smooth_quartz
 setblock ~86 ~4 ~7 minecraft:smooth_quartz
 setblock ~86 ~4 ~8 minecraft:smooth_quartz_stairs[facing=north]
+setblock ~87 ~1 ~5 minecraft:black_concrete
+setblock ~87 ~1 ~6 minecraft:white_concrete
+setblock ~87 ~1 ~7 minecraft:black_concrete
+setblock ~87 ~2 ~5 minecraft:black_concrete
+setblock ~87 ~2 ~7 minecraft:black_concrete
+setblock ~87 ~3 ~5 minecraft:black_concrete
+setblock ~87 ~3 ~7 minecraft:black_concrete
+setblock ~87 ~4 ~6 minecraft:black_concrete
 setblock ~88 ~1 ~4 minecraft:light_gray_concrete
 setblock ~88 ~1 ~5 minecraft:white_concrete
 setblock ~88 ~1 ~6 minecraft:white_concrete
@@ -1512,12 +1561,12 @@ setblock ~88 ~1 ~7 minecraft:white_concrete
 setblock ~88 ~1 ~8 minecraft:light_gray_concrete
 setblock ~88 ~2 ~4 minecraft:white_concrete
 setblock ~88 ~2 ~5 minecraft:white_concrete
-setblock ~88 ~2 ~6 minecraft:white_concrete
+setblock ~88 ~2 ~6 create:train_door[facing=east,half=lower,hinge=left,open=false,visible=true]
 setblock ~88 ~2 ~7 minecraft:white_concrete
 setblock ~88 ~2 ~8 minecraft:white_concrete
 setblock ~88 ~3 ~4 minecraft:white_concrete
 setblock ~88 ~3 ~5 minecraft:white_concrete
-setblock ~88 ~3 ~6 minecraft:white_concrete
+setblock ~88 ~3 ~6 create:train_door[facing=east,half=upper,hinge=left,open=false,visible=true]
 setblock ~88 ~3 ~7 minecraft:white_concrete
 setblock ~88 ~3 ~8 minecraft:white_concrete
 setblock ~88 ~4 ~4 minecraft:smooth_quartz_stairs[facing=south]
@@ -1961,8 +2010,8 @@ setblock ~64 ~1 ~6 create:small_bogey[axis=x]
 setblock ~83 ~1 ~6 create:small_bogey[axis=x]
 setblock ~91 ~1 ~6 create:small_bogey[axis=x]
 setblock ~106 ~1 ~6 create:small_bogey[axis=x]
-summon create:super_glue ~16.5 ~1 ~6.5 {From:[0.0d,0.0d,0.0d],To:[33.0d,4.0d,5.0d]}
-summon create:super_glue ~47 ~1 ~6.5 {From:[0.0d,0.0d,0.0d],To:[26.0d,4.0d,5.0d]}
-summon create:super_glue ~74 ~1 ~6.5 {From:[0.0d,0.0d,0.0d],To:[26.0d,4.0d,5.0d]}
+summon create:super_glue ~17 ~1 ~6.5 {From:[0.0d,0.0d,0.0d],To:[34.0d,4.0d,5.0d]}
+summon create:super_glue ~47.5 ~1 ~6.5 {From:[0.0d,0.0d,0.0d],To:[27.0d,4.0d,5.0d]}
+summon create:super_glue ~74.5 ~1 ~6.5 {From:[0.0d,0.0d,0.0d],To:[27.0d,4.0d,5.0d]}
 summon create:super_glue ~104.5 ~1 ~6.5 {From:[0.0d,0.0d,0.0d],To:[33.0d,4.0d,5.0d]}
 setblock ~107 ~1 ~2 create:track_station{TargetTrack:[I;0,-1,4],TargetDirection:0b}

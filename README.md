@@ -38,6 +38,9 @@
   - **8 km built automatically**, with terrain loaded first so no piece is ever skipped. It keeps going after a restart.
 - 🚉 **A station every 2 km**: stations are **named automatically** and work **in both directions**, and you can rename them in the window
 - 🤖 **Autopilot**: press **Start** and the train shuttles **back and forth** between all stations, with a **fixed stop time** at each and **doors that open** at every stop. Running trains pick up new stations, names and stop times by themselves.
+- 🚶 **Walk-through train**: covered gangways between cars, plus Create doors in every car end that you can open and close
+- 📢 **Stop announcements**: a big title with the station name on arrival, and *Next stop / speed* above your hotbar while riding
+- 🧹 **Clean line**: sand and gravel above cuts become solid stone so nothing falls on the track, and loose items (seeds, loot) are swept off while building and by Repair
 - 🔥 **Conductors that can't die**: Blaze Burners sit beside the cab controls, out of your way when you drive yourself
 - ⚡ **Fast**: up to **100 blocks/s (360 km/h)** on autopilot, with manual driving capped (default 40) so standing players don't get left behind
 - 🧲 **Floats**: hidden wheels and magnetic sparks under the train

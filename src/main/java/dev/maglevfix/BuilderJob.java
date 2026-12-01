@@ -34,6 +34,7 @@ public final class BuilderJob extends SavedData {
     private int x, y, z, left, built;
     /** 1 = waiting for the start section's terrain to load before placing station + train */
     private int phase, prepTicks, ox, oy, oz;
+    private int sweepStartIn;   // a couple more sweeps of the station section, for items that pop off late
     private boolean hasLine;
     /** stations along the line, west to east */
     final java.util.List<Station> stations = new java.util.ArrayList<>();
@@ -147,6 +148,10 @@ public final class BuilderJob extends SavedData {
         MinecraftServer s = e.getServer();
         if (s.getTickCount() % INTERVAL != 0) return;
         BuilderJob j = get(s);
+        if (j.sweepStartIn > 0 && --j.sweepStartIn % 2 == 0) {
+            ServerLevel l = j.level(s);
+            if (l != null) sweep(s, l, j.ox - 4, j.ox + SECTION, j.oy, j.oz);
+        }
         if (j.phase == 1) j.prepare(s);
         else if (j.left > 0) j.step(s);
         if (s.getTickCount() % 20 == 0) {
@@ -216,6 +221,8 @@ public final class BuilderJob extends SavedData {
         for (int cx = (ox - 4) >> 4; cx < (ox + SECTION - SEG) >> 4; cx++)   // keep only the far end (builder start) forced
             for (int cz = (oz - 1) >> 4; cz <= (oz + Z_SPAN) >> 4; cz++)
                 lvl.setChunkForced(cx, cz, false);
+        sweep(s, lvl, ox - 4, ox + SECTION, oy, oz);
+        sweepStartIn = 3;
         phase = 0; left = TOTAL;
         setDirty();
         broadcast(s, "Station + train built! Laying " + TOTAL + " blocks of guideway east... (you can ride while it builds)", ChatFormatting.WHITE);
@@ -258,6 +265,7 @@ public final class BuilderJob extends SavedData {
         for (int cx = (x - SEG) >> 4; cx < (x - 1) >> 4; cx++)
             for (int cz = (z - 1) >> 4; cz <= (z + Z_SPAN) >> 4; cz++)
                 lvl.setChunkForced(cx, cz, false);
+        sweep(s, lvl, x - SEG * 2, x + SEG, y, z);
         x += SEG; left -= SEG; built += SEG;
         if (built % 1024 == 0) broadcast(s, built + " blocks of guideway laid", ChatFormatting.GRAY);
         if (left <= 0) {
@@ -269,6 +277,14 @@ public final class BuilderJob extends SavedData {
             s.getPlayerList().broadcastSystemMessage(Component.literal("  ").append(MaglevMenu.button("[Get Autopilot]", "/maglev autopilot", "Schedule that stops at every station")), false);
         }
         setDirty();
+    }
+
+    /** Remove loose items (seeds, saplings, loot popped off by the clearing) and falling blocks from a stretch of line. */
+    static void sweep(MinecraftServer s, ServerLevel lvl, int fromX, int toX, int y, int z) {
+        CommandSourceStack at = s.createCommandSourceStack().withLevel(lvl).withSuppressedOutput().withPermission(2);
+        String box = "x=" + fromX + ",y=" + (y - 4) + ",z=" + (z - 1) + ",dx=" + (toX - fromX) + ",dy=20,dz=" + (Z_SPAN + 2);
+        s.getCommands().performPrefixedCommand(at, "kill @e[type=minecraft:item," + box + "]");
+        s.getCommands().performPrefixedCommand(at, "kill @e[type=minecraft:falling_block," + box + "]");
     }
 
     private void run(MinecraftServer s, ServerLevel lvl, String cmd) {

@@ -29,6 +29,8 @@ AZ = "alexscaves:block_of_azure_neodymium"
 SC = "alexscaves:block_of_scarlet_neodymium"
 SEAT = "create:light_blue_seat"
 BLAZE = "create:blaze_burner[blaze=smouldering]"
+BELLOWS = "minecraft:black_concrete"
+def END_DOOR(half): return f"create:train_door[facing=east,half={half},hinge=left,open=false,visible=true]"
 def DOOR(half): return f"create:train_door[facing=south,half={half},hinge=left,open=false,visible=true]"
 BOGEY = "create:small_bogey[axis=x]"
 # Create: a driver looking EAST uses controls with facing=west (FACING points back at the driver)
@@ -44,13 +46,13 @@ x = 0
 def add_car(kind):
     global x
     if kind == "rear":
-        x0, b0 = x, x + NOSE + 1; b1 = b0 + 21; x1 = b1
+        x0, b0 = x, x + NOSE + 1; b1 = b0 + 21; x1 = b1 + 1      # +1 = gangway to the next car
     elif kind == "mid":
-        x0, b0 = x, x; b1 = b0 + 25; x1 = b1
+        x0, b0 = x, x; b1 = b0 + 25; x1 = b1 + 1
     else:  # front
         x0, b0 = x, x; b1 = b0 + 21; x1 = b1 + 1 + NOSE
     CARS.append((x0, x1, b0, b1, (b0 + 3, b1 - 3), kind))
-    x = x1 + 2        # one-block gap between carriages
+    x = x1 + 1        # next car starts right after the gangway
 add_car("rear"); add_car("mid"); add_car("mid"); add_car("front")
 LEN = CARS[-1][1] + 1
 
@@ -64,8 +66,15 @@ def body_col(x, end_wall):
     put(x, 4, ZE1, QST("south")); put(x, 4, ZE2, QST("north"))
     put(x, 4, ZM1, Q); put(x, 4, ZM2, Q)
     put(x, 4, ZC, Q if end_wall or pillar else GLASS)            # sky-light roof strip
-    if end_wall:
-        for z in (ZM1, ZC, ZM2): put(x, 2, z, WHITE); put(x, 3, z, WHITE)
+    if end_wall:   # end wall with a door in the middle to walk to the next car
+        for z in (ZM1, ZM2): put(x, 2, z, WHITE); put(x, 3, z, WHITE)
+        put(x, 2, ZC, END_DOOR("lower")); put(x, 3, ZC, END_DOOR("upper"))
+
+def gangway(x):
+    """Covered walkway between two cars (glued to the car in front of it)."""
+    put(x, 1, ZC, WHITE)
+    for z in (ZM1, ZM2): put(x, 1, z, BELLOWS); put(x, 2, z, BELLOWS); put(x, 3, z, BELLOWS)
+    put(x, 4, ZC, BELLOWS)
 
 def cab(x, drive_dir):
     """Driver cab: glass all round. Middle controls = yours (stand right behind them).
@@ -113,6 +122,8 @@ for (x0, x1, b0, b1, bog, kind) in CARS:
     elif kind == "front":
         cabx = b1 + 1; cab(cabx, "east"); nose(cabx, 1, False)
         BLAZES.append(cabx - 1)
+    if kind != "front":
+        gangway(x1)
     doors = (b0 + 2, b1 - 2)
     for d in doors:                                   # Create train doors (platform side); they open by themselves at stations
         put(d, 2, ZE1, DOOR("lower")); put(d, 3, ZE1, DOOR("upper"))
@@ -137,6 +148,9 @@ STATION_X = FRONT_BOGEY + 1                  # marker 1 block ahead of the front
 DOORS = [d for c in CARS for d in (c[2] + 2, c[3] - 2)]
 
 # ---------------- guideway ----------------
+GRAVITY = [("minecraft:sand", "minecraft:sandstone"), ("minecraft:red_sand", "minecraft:red_sandstone"),
+           ("minecraft:gravel", "minecraft:stone"), ("minecraft:suspicious_sand", "minecraft:sandstone"),
+           ("minecraft:suspicious_gravel", "minecraft:stone")]
 CLEAR_SIDE = 2           # extra blocks cleared beside the guideway walls
 CLEAR_UP = 7             # headroom: train is 4 tall (y1..y4), clear up to y7
 def guideway(x0, x1, out, clear_z0=ZP1):
@@ -144,6 +158,11 @@ def guideway(x0, x1, out, clear_z0=ZP1):
     def F(a, y1, z1, bb, y2, z2, blk, mode=""):
         o(f"fill ~{a} ~{y1} ~{z1} ~{bb} ~{y2} ~{z2} {blk}{(' ' + mode) if mode else ''}")
     F(x0, 0, clear_z0, x1, CLEAR_UP, ZW2 + CLEAR_SIDE, "air")   # clear a margin around the line + train
+    # anything that could fall into the cut (sand, gravel...) becomes its solid version, so nothing drops on the track
+    for gx in range(x0, x1 + 1, 64):
+        ge = min(gx + 63, x1)
+        for loose, solid in GRAVITY:
+            F(gx, CLEAR_UP + 1, clear_z0, ge, CLEAR_UP + 16, ZW2 + CLEAR_SIDE, solid, "replace " + loose)
     F(x0, -1, ZW1, x1, -1, ZW2, "minecraft:light_gray_concrete")
     F(x0, -2, ZG1, x1, -2, ZG2, "minecraft:gray_concrete", "keep")
     for xx in range(x0, x1 + 1):
