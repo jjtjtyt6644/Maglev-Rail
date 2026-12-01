@@ -40,8 +40,8 @@
 - 🤖 **Autopilot**: press **Start** and the train shuttles **back and forth** between all stations, with a **fixed stop time** at each and **doors that open** at every stop. Running trains pick up new stations, names and stop times by themselves.
 - 🚶 **Walk-through train**: covered gangways between cars, plus Create doors in every car end that you can open and close
 - 📺 **Train screen**: while you ride, a display at the top of your screen shows **NEXT STOP**, *arriving in 0:42*, the speed, and a ⚠ *please remain seated* warning. Every car also has glowing info screens on its end walls.
-- 🚉 **Platform announcements for everyone**: stand on a platform to see *"Next train in 1:05 → Scarlet Pass"* from live train positions, then *"Train arriving – please stand behind the yellow line"* with a chime
-- 💺 **No slipping through walls**: Create can't hold a *standing* player inside a car at full speed, so above 30 b/s on autopilot standing riders are sat down automatically (walk around freely when stopped)
+- 🚉 **Platform screen for everyone**: where the train is right now (*heading to Lodestone, 1.4 km to go*), when it reaches your platform, where it goes next, and a *doors close in 12 s* countdown while it's in
+- 💺 **No slipping through walls**: Create can't hold a *standing* player inside a car at full speed, so above 30 b/s on autopilot anyone standing on the train's floor is sat down (people on the platform are never touched)
 - 🧹 **Clean line**: sand and gravel above cuts become solid stone so nothing falls on the track, and loose items (seeds, loot) are swept off while building and by Repair
 - 🔥 **Conductors that can't die**: Blaze Burners sit beside the cab controls, out of your way when you drive yourself
 - ⚡ **Fast**: up to **100 blocks/s (360 km/h)** on autopilot, with manual driving capped (default 40) so standing players don't get left behind

@@ -3,12 +3,14 @@ package dev.maglevfix;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
@@ -21,25 +23,28 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * Passenger information, like a real line:
- *  - riders: big title with the station name on arrival, "Next stop / speed" on the action bar;
- *  - safety: on autopilot above 30 b/s, anyone STANDING in a car is sat down (Create can't keep a standing player
- *    inside a car that fast - they'd slip through the walls);
- *  - platforms: everyone standing on a station platform sees when the next train comes and where it goes.
+ *  - riders: NEXT STOP / arriving in / speed, and at stations "doors close in N s";
+ *  - platforms (everyone): where the train is now, when it reaches this platform, where it goes, door countdown;
+ *  - safety: on autopilot above 30 b/s, anyone STANDING ON THE TRAIN FLOOR is sat down (Create can't keep a
+ *    standing player inside a car that fast - they'd slip through the walls).
+ * Players with the mod get the screen at the top (ScreenPayload); everyone else gets the action bar.
  */
 public final class Announcer {
     private static final String P = "com.simibubi.create.";
     private static final double SAFE_SPEED = 30;   // blocks/s
+    private static final int SEND_EVERY = 5;       // ticks between screen updates
     private static final Map<UUID, String> lastStop = new HashMap<>();
     private static final Map<UUID, String> chimed = new HashMap<>();
     private static boolean broken;
 
     private static Class<?> cce, trainCls, gs, nav, runtimeCls, scheduleCls, contraptionCls, ace;
     private static MethodHandle getCarriage, carriageTrain, currentStation, navigation, destination, distance, name, speed,
-            runtime, getSchedule, paused, currentEntry, state, getContraption, getSeats, getSeatMapping, addSitting, toGlobal,
-            railwaysGetter, trainsGetter, graphGetter, getPoints, bePos;
+            runtime, getSchedule, paused, currentEntry, state, condContext, getContraption, getBlocks, getSeats, getSeatMapping,
+            addSitting, toGlobal, toLocal, railwaysGetter, trainsGetter, graphGetter, getPoints, bePos;
     private static Object stationType;
 
     private Announcer() {}
@@ -58,6 +63,8 @@ public final class Announcer {
         contraptionCls = Class.forName(P + "content.contraptions.Contraption");
         Class<?> stateCls = Class.forName(P + "content.trains.schedule.ScheduleRuntime$State");
         Class<?> mgr = Class.forName(P + "content.trains.GlobalRailwayManager");
+        Class<?> graphCls = Class.forName(P + "content.trains.graph.TrackGraph");
+        Class<?> ept = Class.forName(P + "content.trains.graph.EdgePointType");
         getCarriage = pub.findVirtual(cce, "getCarriage", MethodType.methodType(carriageCls));
         carriageTrain = pub.findGetter(carriageCls, "train", trainCls);
         currentStation = pub.findVirtual(trainCls, "getCurrentStation", MethodType.methodType(gs));
@@ -71,17 +78,18 @@ public final class Announcer {
         paused = MethodHandles.privateLookupIn(runtimeCls, MethodHandles.lookup()).findGetter(runtimeCls, "paused", boolean.class);
         currentEntry = pub.findGetter(runtimeCls, "currentEntry", int.class);
         state = pub.findGetter(runtimeCls, "state", stateCls);
+        condContext = pub.findGetter(runtimeCls, "conditionContext", List.class);
         getContraption = pub.findVirtual(ace, "getContraption", MethodType.methodType(contraptionCls));
+        getBlocks = pub.findVirtual(contraptionCls, "getBlocks", MethodType.methodType(Map.class));
         getSeats = pub.findVirtual(contraptionCls, "getSeats", MethodType.methodType(List.class));
         getSeatMapping = pub.findVirtual(contraptionCls, "getSeatMapping", MethodType.methodType(Map.class));
         addSitting = pub.findVirtual(ace, "addSittingPassenger", MethodType.methodType(void.class, Entity.class, int.class));
         toGlobal = pub.findVirtual(ace, "toGlobalVector", MethodType.methodType(Vec3.class, Vec3.class, float.class));
+        toLocal = pub.findVirtual(ace, "toLocalVector", MethodType.methodType(Vec3.class, Vec3.class, float.class));
         railwaysGetter = pub.findStaticGetter(Class.forName(P + "Create"), "RAILWAYS", mgr);
         trainsGetter = pub.findGetter(mgr, "trains", Map.class);
-        Class<?> graphCls = Class.forName(P + "content.trains.graph.TrackGraph");
-        Class<?> ept = Class.forName(P + "content.trains.graph.EdgePointType");
         graphGetter = pub.findGetter(trainCls, "graph", graphCls);
-        getPoints = pub.findVirtual(graphCls, "getPoints", MethodType.methodType(java.util.Collection.class, ept));
+        getPoints = pub.findVirtual(graphCls, "getPoints", MethodType.methodType(Collection.class, ept));
         bePos = pub.findGetter(Class.forName(P + "content.trains.signal.SingleBlockEntityEdgePoint"), "blockEntityPos", BlockPos.class);
         stationType = pub.findStaticGetter(ept, "STATION", ept).invoke();
     }
@@ -91,22 +99,22 @@ public final class Announcer {
         if (broken || !net.neoforged.fml.ModList.get().isLoaded("create")) return;
         try {
             init();
-            boolean slow = s.getTickCount() % 10 == 0;
+            boolean send = s.getTickCount() % SEND_EVERY == 0;
             for (ServerPlayer p : s.getPlayerList().getPlayers()) {
                 Entity root = p.getRootVehicle();
                 if (cce.isInstance(root)) {                       // sitting in a train
-                    if (slow) rider(p, trainOf(root));
+                    if (send) rider(p, trainOf(root));
                     continue;
                 }
-                Entity car = carAround(p);                         // standing in a train?
+                Entity car = carUnderFoot(p);                      // standing on a train's floor?
                 if (car != null) {
                     Object train = trainOf(car);
                     if (train != null && onAutopilot(train) && Math.abs((double) speed.invoke(train)) * 20 > SAFE_SPEED) seat(p, car);
-                    else if (slow && train != null) rider(p, train);
+                    else if (send && train != null) rider(p, train);
                     continue;
                 }
                 lastStop.remove(p.getUUID());
-                if (s.getTickCount() % 20 == 0) platform(s, p);
+                if (send) platform(s, p);
             }
         } catch (Throwable t) {
             broken = true;   // Create changed something: stay quiet rather than spam errors
@@ -120,40 +128,40 @@ public final class Announcer {
         Object here = currentStation.invoke(train);
         Object dest = destination.invoke(navigation.invoke(train));
         double v = Math.abs((double) speed.invoke(train)) * 20;
-        if (p.connection.hasChannel(RidePayload.TYPE)) {   // modded client: the in-train screen does the talking
-            String st = here != null ? (String) name.invoke(here) : dest != null ? (String) name.invoke(dest) : "Maglev";
-            int eta = -1;
-            if (here == null && dest != null) {
-                double top = Math.max(5, MaglevConfig.TOP_SPEED.get());
-                eta = (int) Math.round((double) distance.invoke(navigation.invoke(train)) / Math.max(v, top * 0.5));
-            }
-            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, new RidePayload(st, here != null, eta, (int) Math.round(v * 3.6)));
-            if (here != null && !st.equals(lastStop.put(p.getUUID(), st)))
-                p.playNotifySound(SoundEvents.NOTE_BLOCK_CHIME.value(), SoundSource.MASTER, 0.8f, 1.2f);
-            if (here == null && v > 1) lastStop.remove(p.getUUID());
-            return;
-        }
+        String kmh = Math.round(v * 3.6) + " km/h";
         if (here != null) {
             String st = (String) name.invoke(here);
-            if (!st.equals(lastStop.put(p.getUUID(), st))) {
-                p.connection.send(new ClientboundSetTitlesAnimationPacket(5, 50, 15));
-                p.connection.send(new ClientboundSetTitleTextPacket(Component.literal(st).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD)));
-                p.connection.send(new ClientboundSetSubtitleTextPacket(Component.literal("Doors opening").withStyle(ChatFormatting.GRAY)));
-                p.playNotifySound(SoundEvents.NOTE_BLOCK_CHIME.value(), SoundSource.MASTER, 0.8f, 1.2f);
-            }
-            bar(p, Component.literal("■ " + st).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD)
-                    .append(Component.literal("  ·  doors open").withStyle(ChatFormatting.GRAY)));
+            int left = departsIn(train);
+            String sub = left >= 0 ? "Doors close in " + left + " s" : "Doors open";
+            if (!st.equals(lastStop.put(p.getUUID(), st))) arrivalTitle(p, st);
+            show(p, new ScreenPayload("NOW AT", st, sub, "✔ Please let passengers off first", 1),
+                    Component.literal("■ " + st).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD)
+                            .append(Component.literal("  ·  " + sub.toLowerCase()).withStyle(ChatFormatting.GRAY)));
         } else {
             if (v > 1) lastStop.remove(p.getUUID());
-            Component line = dest != null
-                    ? Component.literal("▶ Next stop: ").withStyle(ChatFormatting.GRAY)
-                            .append(Component.literal((String) name.invoke(dest)).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD))
-                    : Component.literal("▶ Maglev").withStyle(ChatFormatting.GRAY);
-            bar(p, line.copy().append(Component.literal("  ·  " + Math.round(v * 3.6) + " km/h").withStyle(ChatFormatting.WHITE)));
+            String next = dest != null ? (String) name.invoke(dest) : "Maglev";
+            String sub = kmh;
+            if (dest != null) {
+                double top = Math.max(5, MaglevConfig.TOP_SPEED.get());
+                int eta = (int) Math.round((double) distance.invoke(navigation.invoke(train)) / Math.max(v, top * 0.5));
+                sub = "Arriving in " + clock(eta) + "   ·   " + kmh;
+            }
+            show(p, new ScreenPayload("NEXT STOP", next, sub, "⚠ Please remain seated while moving", 0),
+                    Component.literal("▶ Next stop: ").withStyle(ChatFormatting.GRAY)
+                            .append(Component.literal(next).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD))
+                            .append(Component.literal("  ·  " + kmh).withStyle(ChatFormatting.WHITE)));
         }
     }
 
-    /** Sit a standing passenger in the nearest free seat of the car they're in. */
+    private static void arrivalTitle(ServerPlayer p, String station) {
+        p.playNotifySound(SoundEvents.NOTE_BLOCK_CHIME.value(), SoundSource.MASTER, 0.8f, 1.2f);
+        if (p.connection.hasChannel(ScreenPayload.TYPE)) return;   // the top screen already says it
+        p.connection.send(new ClientboundSetTitlesAnimationPacket(5, 50, 15));
+        p.connection.send(new ClientboundSetTitleTextPacket(Component.literal(station).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD)));
+        p.connection.send(new ClientboundSetSubtitleTextPacket(Component.literal("Doors opening").withStyle(ChatFormatting.GRAY)));
+    }
+
+    /** Sit a standing passenger in the nearest free seat of the car they're standing in. */
     @SuppressWarnings("unchecked")
     private static void seat(ServerPlayer p, Entity car) throws Throwable {
         Object contraption = getContraption.invoke(car);
@@ -170,12 +178,13 @@ public final class Announcer {
         }
         if (best < 0) return;
         addSitting.invoke(car, (Entity) p, best);
-        bar(p, Component.literal("Seated for the ride - sneak to stand up once the train has stopped").withStyle(ChatFormatting.YELLOW));
     }
 
     // ------------------------------------------------------------------ platforms
-    /** Seconds until the next autopilot train reaches 'station', and where it goes next; null if none. */
-    static Object[] nextTrain(MinecraftServer s, String station) throws Throwable {
+    /** What a platform shows for 'station': eta s, towards, train present, door countdown s, where the train is now. */
+    record Next(double eta, String towards, boolean present, int departIn, String where) {}
+
+    static Next nextTrain(MinecraftServer s, String station) throws Throwable {
         init();
         BuilderJob j = BuilderJob.of(s);
         List<BuilderJob.Station> mains = j.stations.stream().filter(st -> !st.twin).toList();
@@ -186,37 +195,41 @@ public final class Announcer {
         if (n < 2 || !order.contains(station)) return null;
         double v = Math.max(5, MaglevConfig.TOP_SPEED.get()), acc = Math.max(1, MaglevConfig.ACCELERATION.get());
         int wait = MaglevConfig.STATION_WAIT.get();
-        double bestEta = Double.MAX_VALUE;
-        String towards = null;
-        Map<?, ?> trains = (Map<?, ?>) trainsGetter.invoke(railwaysGetter.invoke());
         BlockPos westPos = mains.isEmpty() ? null : mains.get(0).pos();
-        for (Object t : trains.values()) {
+        Next best = null;
+        for (Object t : ((Map<?, ?>) trainsGetter.invoke(railwaysGetter.invoke())).values()) {
             if (!onAutopilot(t) || !onLine(t, westPos)) continue;
             Object rt = runtime.invoke(t);
             int entry = Math.floorMod((int) currentEntry.invoke(rt), n);
             Object here = currentStation.invoke(t);
-            if (here != null && station.equals(name.invoke(here))) return new Object[]{0.0, order.get((entry + 1) % n), true};
-            String st = String.valueOf(state.invoke(rt));
+            int left = departsIn(t);
+            if (here != null && station.equals(name.invoke(here)))
+                return new Next(0, order.get((entry + 1) % n), true, left, "at the platform");
+            String where;
             double time;
-            if (st.equals("IN_TRANSIT")) {
-                time = (double) distance.invoke(navigation.invoke(t)) / v + v / acc / 2;
+            if (String.valueOf(state.invoke(rt)).equals("IN_TRANSIT")) {
+                double dist = (double) distance.invoke(navigation.invoke(t));
+                Object dest = destination.invoke(navigation.invoke(t));
+                where = "heading to " + (dest != null ? name.invoke(dest) : order.get(entry)) + ", " + km(dist) + " to go";
+                time = dist / v + v / acc / 2;
                 if (order.get(entry).equals(station)) {
-                    if (time < bestEta) { bestEta = time; towards = order.get((entry + 1) % n); }
+                    if (best == null || time < best.eta) best = new Next(time, order.get((entry + 1) % n), false, -1, where);
                     continue;
                 }
             } else {
-                time = wait / 2.0;   // waiting at order[entry]
+                where = "at " + (here != null ? name.invoke(here) : order.get(entry));
+                time = left >= 0 ? left : wait / 2.0;   // real remaining stop time when we can read it
             }
             for (int k = entry + 1; k <= entry + n; k++) {
                 String from = order.get((k - 1) % n), to = order.get(k % n);
                 time += wait + Math.abs(xs.getOrDefault(to, 0) - xs.getOrDefault(from, 0)) / v + v / acc;
                 if (to.equals(station)) {
-                    if (time < bestEta) { bestEta = time; towards = order.get((k + 1) % n); }
+                    if (best == null || time < best.eta) best = new Next(time, order.get((k + 1) % n), false, -1, where);
                     break;
                 }
             }
         }
-        return bestEta == Double.MAX_VALUE ? null : new Object[]{bestEta, towards, false};
+        return best;
     }
 
     private static void platform(MinecraftServer s, ServerPlayer p) throws Throwable {
@@ -226,29 +239,54 @@ public final class Announcer {
         for (BuilderJob.Station st : j.stations)   // on a station platform? (station block sits in the platform floor)
             if (!st.twin && Math.abs(p.getX() - st.x) <= 130 && Math.abs(p.getZ() - st.z) <= 3.5 && Math.abs(p.getY() - st.y) <= 5) { at = st; break; }
         if (at == null) { chimed.remove(p.getUUID()); return; }
-        Object[] next = nextTrain(s, at.name);
-        Component head = Component.literal("▣ " + at.name + "  ·  ").withStyle(ChatFormatting.AQUA);
+        Next next = nextTrain(s, at.name);
+        String head = "PLATFORM · " + at.name.toUpperCase();
         if (next == null) {
-            bar(p, head.copy().append(Component.literal("No train running - press Start in the Maglev menu").withStyle(ChatFormatting.GRAY)));
+            show(p, new ScreenPayload(head, "No train running", "Open the Maglev menu (N) and press Start", "", 2),
+                    Component.literal("▣ " + at.name + "  ·  no train running").withStyle(ChatFormatting.GRAY));
             return;
         }
-        double eta = (double) next[0];
-        String towards = (String) next[1];
-        if ((boolean) next[2]) {
-            bar(p, head.copy().append(Component.literal("Train at platform").withStyle(ChatFormatting.GREEN))
-                    .append(Component.literal("  → " + towards).withStyle(ChatFormatting.WHITE)));
-        } else if (eta < 20) {
-            bar(p, head.copy().append(Component.literal("Train arriving - please stand behind the yellow line").withStyle(ChatFormatting.YELLOW)));
-            if (!at.name.equals(chimed.put(p.getUUID(), at.name))) p.playNotifySound(SoundEvents.NOTE_BLOCK_BELL.value(), SoundSource.MASTER, 0.9f, 1.0f);
-        } else {
-            chimed.remove(p.getUUID());
-            int sec = (int) Math.round(eta);
-            bar(p, head.copy().append(Component.literal("Next train in " + (sec / 60) + ":" + String.format("%02d", sec % 60)).withStyle(ChatFormatting.WHITE))
-                    .append(Component.literal("  → " + towards).withStyle(ChatFormatting.GRAY)));
+        if (next.present()) {
+            String sub = (next.departIn() >= 0 ? "Doors close in " + next.departIn() + " s" : "Boarding now") + "   ·   to " + next.towards();
+            show(p, new ScreenPayload(head, "Train at platform", sub, "✔ Mind the gap - please board quickly", 4),
+                    Component.literal("▣ " + at.name + "  ·  ").withStyle(ChatFormatting.AQUA)
+                            .append(Component.literal("train at platform").withStyle(ChatFormatting.GREEN))
+                            .append(Component.literal("  → " + next.towards() + (next.departIn() >= 0 ? "  ·  departs in " + next.departIn() + " s" : "")).withStyle(ChatFormatting.WHITE)));
+            return;
         }
+        int sec = (int) Math.round(next.eta());
+        boolean soon = sec < 20;
+        if (soon && !at.name.equals(chimed.put(p.getUUID(), at.name))) p.playNotifySound(SoundEvents.NOTE_BLOCK_BELL.value(), SoundSource.MASTER, 0.9f, 1.0f);
+        if (!soon) chimed.remove(p.getUUID());
+        show(p, new ScreenPayload(head, soon ? "Train arriving" : "Next train in " + clock(sec),
+                        "Train is " + next.where() + "   ·   to " + next.towards(),
+                        soon ? "⚠ Please stand behind the yellow line" : "Arrives in " + clock(sec), soon ? 3 : 2),
+                Component.literal("▣ " + at.name + "  ·  ").withStyle(ChatFormatting.AQUA)
+                        .append(Component.literal(soon ? "train arriving - stand behind the yellow line" : "next train in " + clock(sec)).withStyle(soon ? ChatFormatting.YELLOW : ChatFormatting.WHITE))
+                        .append(Component.literal("  → " + next.towards()).withStyle(ChatFormatting.GRAY)));
     }
 
     // ------------------------------------------------------------------ helpers
+    /** Seconds until a train standing at a station leaves (stop time minus time waited), or -1 if unknown. */
+    @SuppressWarnings("unchecked")
+    private static int departsIn(Object train) throws Throwable {
+        Object rt = runtime.invoke(train);
+        if (!String.valueOf(state.invoke(rt)).equals("POST_TRANSIT")) return -1;
+        List<CompoundTag> ctx = (List<CompoundTag>) condContext.invoke(rt);
+        if (ctx == null || ctx.isEmpty()) return -1;
+        int waited = ctx.get(0).getInt("Time") / 20;
+        return Math.max(0, MaglevConfig.STATION_WAIT.get() - waited);
+    }
+
+    private static String clock(int sec) { return Math.max(0, sec) / 60 + ":" + String.format("%02d", Math.max(0, sec) % 60); }
+
+    private static String km(double blocks) { return blocks >= 1000 ? String.format("%.1f km", blocks / 1000) : Math.round(blocks) + " m"; }
+
+    private static void show(ServerPlayer p, ScreenPayload screen, Component fallback) {
+        if (p.connection.hasChannel(ScreenPayload.TYPE)) PacketDistributor.sendToPlayer(p, screen);
+        else p.connection.send(new ClientboundSetActionBarTextPacket(fallback));
+    }
+
     private static boolean onAutopilot(Object train) throws Throwable {
         Object rt = runtime.invoke(train);
         return getSchedule.invoke(rt) != null && !(boolean) paused.invoke(rt);
@@ -259,7 +297,7 @@ public final class Announcer {
         if (westPos == null) return false;
         Object graph = graphGetter.invoke(train);
         if (graph == null) return false;
-        for (Object st : (java.util.Collection<?>) getPoints.invoke(graph, stationType))
+        for (Object st : (Collection<?>) getPoints.invoke(graph, stationType))
             if (westPos.equals(bePos.invoke(st))) return true;
         return false;
     }
@@ -269,12 +307,19 @@ public final class Announcer {
         return carriage == null ? null : carriageTrain.invoke(carriage);
     }
 
-    /** A carriage the player is standing inside (not riding). */
-    private static Entity carAround(ServerPlayer p) {
-        for (Entity en : p.level().getEntities(p, p.getBoundingBox().inflate(3, 2, 3), cce::isInstance))
-            if (en.getBoundingBox().inflate(0.3, 0.5, 0.3).contains(p.position())) return en;
+    /**
+     * The car whose FLOOR the player is standing on. Create's carriage hit-box is a big square (so it can turn),
+     * which covers the platform too - so instead check the actual train block under the player's feet.
+     */
+    private static Entity carUnderFoot(ServerPlayer p) throws Throwable {
+        for (Entity en : p.level().getEntities(p, p.getBoundingBox().inflate(4, 3, 4), cce::isInstance)) {
+            Object contraption = getContraption.invoke(en);
+            if (contraption == null) continue;
+            Vec3 local = (Vec3) toLocal.invoke(en, p.position(), 1f);
+            Map<?, ?> blocks = (Map<?, ?>) getBlocks.invoke(contraption);
+            BlockPos feet = BlockPos.containing(local.x, local.y - 0.2, local.z);
+            if (blocks.containsKey(feet) || blocks.containsKey(feet.below())) return en;
+        }
         return null;
     }
-
-    private static void bar(ServerPlayer p, Component c) { p.connection.send(new ClientboundSetActionBarTextPacket(c)); }
 }

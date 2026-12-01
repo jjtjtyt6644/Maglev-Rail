@@ -177,8 +177,8 @@ public final class BuilderJob extends SavedData {
         if (s.getTickCount() % 20 == 0) {
             j.nameStations(s);
             if (j.scheduleDirty && j.stations.stream().allMatch(st -> st.named && st.placed)) {
-                j.scheduleDirty = false;
                 int n = MaglevStart.refreshLine(s, j);
+                j.scheduleDirty = MaglevStart.lastDeferred > 0;   // a moving train takes the new stops at its next station
                 if (n > 0) broadcast(s, "Autopilot updated on " + n + " train" + (n == 1 ? "" : "s") + ".", ChatFormatting.GRAY);
             }
         }

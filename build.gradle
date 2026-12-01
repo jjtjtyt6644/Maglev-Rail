@@ -3,7 +3,7 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.148'
 }
 
-version = '2.6.0'
+version = '2.7.0'
 group = 'dev.maglevfix'
 base { archivesName = "maglevrail-1.21.1" }
 

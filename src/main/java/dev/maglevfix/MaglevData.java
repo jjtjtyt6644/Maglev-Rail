@@ -43,6 +43,12 @@ public final class MaglevData {
             e.addProperty("name", s0.name);
             e.addProperty("x", s0.x); e.addProperty("y", s0.y); e.addProperty("z", s0.z);
             e.addProperty("named", s0.named);
+            String eta = "-";
+            try {
+                Announcer.Next nx = Announcer.nextTrain(s, s0.name);
+                if (nx != null) eta = nx.present() ? "train here" : "next " + (int) Math.round(nx.eta()) / 60 + ":" + String.format("%02d", (int) Math.round(nx.eta()) % 60);
+            } catch (Throwable ignored) { }
+            e.addProperty("eta", eta);
             st.add(e);
         }
         o.add("stations", st);

@@ -185,10 +185,10 @@ public final class MaglevStart {
             if (st.twin) continue;
             String t;
             try {
-                Object[] n = Announcer.nextTrain(s, st.name);
+                Announcer.Next n = Announcer.nextTrain(s, st.name);
                 if (n == null) t = "-";
-                else if ((boolean) n[2]) t = "now";
-                else { int sec = (int) Math.round((double) n[0]); t = (sec / 60) + ":" + String.format("%02d", sec % 60); }
+                else if (n.present()) t = "now" + (n.departIn() >= 0 ? " (leaves in " + n.departIn() + "s)" : "");
+                else { int sec = (int) Math.round(n.eta()); t = (sec / 60) + ":" + String.format("%02d", sec % 60); }
             } catch (Throwable ex) { t = "?"; }
             sb.append(' ').append(st.name).append(' ').append(t).append(" |");
         }
@@ -266,7 +266,11 @@ public final class MaglevStart {
             MethodHandle entryGet = pub.findGetter(runtimeCls, "currentEntry", int.class);
             MethodHandle entrySet = pub.findSetter(runtimeCls, "currentEntry", int.class);
             BlockPos westPos = west.pos();
-            int n = 0;
+            int n = 0, deferred = 0;
+            int wait = MaglevConfig.STATION_WAIT.get();
+            Class<?> entryCls = Class.forName(P + "content.trains.schedule.ScheduleEntry");
+            Class<?> instrBase = Class.forName(P + "content.trains.schedule.destination.ScheduleInstruction");
+            MethodHandle getData = pub.findVirtual(Class.forName(P + "content.trains.schedule.ScheduleDataEntry"), "getData", MethodType.methodType(CompoundTag.class));
             for (Object t : trains.values()) {
                 Object graph = pub.findGetter(train, "graph", graphCls).invoke(t);
                 if (graph == null) continue;
@@ -277,11 +281,31 @@ public final class MaglevStart {
                 Object runtime = pub.findGetter(train, "runtime", runtimeCls).invoke(t);
                 Object old = getSchedule.invoke(runtime);
                 if (old == null) continue;   // driven by hand: leave it alone
-                // where is it heading now? (navigation target, else the station it's standing at)
+                java.util.List<?> oldEntries = (java.util.List<?>) pub.findGetter(scheduleCls, "entries", java.util.List.class).invoke(old);
+                // same stops in the same order? then only touch the stop time, IN PLACE - replacing the schedule makes
+                // Create brake the train and plan again, which looked like the autopilot glitching mid-trip
+                java.util.List<String> oldNames = new java.util.ArrayList<>();
+                for (Object en : oldEntries) {
+                    Object instr = pub.findGetter(entryCls, "instruction", instrBase).invoke(en);
+                    oldNames.add(((CompoundTag) getData.invoke(instr)).getString("Text"));
+                }
+                if (oldNames.equals(order)) {
+                    boolean changed = false;
+                    for (Object en : oldEntries)
+                        for (Object col : (java.util.List<?>) pub.findGetter(entryCls, "conditions", java.util.List.class).invoke(en))
+                            for (Object cond : (java.util.List<?>) col) {
+                                CompoundTag d = (CompoundTag) getData.invoke(cond);
+                                if (d.contains("Value") && d.getInt("Value") != wait) { d.putInt("Value", wait); changed = true; }
+                            }
+                    if (changed) n++;
+                    continue;
+                }
+                // stops changed (new station / rename): swap the schedule, but only while the train stands at a station
+                String st = String.valueOf(pub.findGetter(runtimeCls, "state", Class.forName(P + "content.trains.schedule.ScheduleRuntime$State")).invoke(runtime));
+                if (st.equals("IN_TRANSIT")) { deferred++; continue; }
                 Object navigation = pub.findGetter(train, "navigation", nav).invoke(t);
                 Object dest = pub.findGetter(nav, "destination", gs).invoke(navigation);
                 if (dest == null) dest = virt(train, "getCurrentStation", gs).invoke(t);
-                java.util.List<?> oldEntries = (java.util.List<?>) pub.findGetter(scheduleCls, "entries", java.util.List.class).invoke(old);
                 double frac = oldEntries.isEmpty() ? 0 : (int) entryGet.invoke(runtime) / (double) oldEntries.size();
                 Object schedule = pub.findStatic(scheduleCls, "fromTag", MethodType.methodType(scheduleCls, HolderLookup.Provider.class, CompoundTag.class))
                         .invoke(s.overworld().registryAccess(), TagParser.parseTag(MaglevMenu.scheduleSnbt(j)));
@@ -296,11 +320,15 @@ public final class MaglevStart {
                 }
                 n++;
             }
+            lastDeferred = deferred;
             return n;
         } catch (Throwable ex) {
             return 0;
         }
     }
+
+    /** trains that couldn't take the new schedule yet (moving) - BuilderJob retries until 0 */
+    static int lastDeferred;
 
     private static MethodHandle virt(Class<?> c, String name, Class<?> ret, Class<?>... args) throws ReflectiveOperationException {
         return MethodHandles.publicLookup().findVirtual(c, name, MethodType.methodType(ret, args));
