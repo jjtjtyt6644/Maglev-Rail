@@ -18,7 +18,6 @@ public final class MaglevCommands {
                 .then(Commands.literal("menu").executes(c -> MaglevMenu.show(c.getSource())))
                 .then(Commands.literal("autopilot").executes(c -> MaglevMenu.autopilot(c.getSource())))
                 .then(Commands.literal("build").executes(c -> {
-                    run(c, "function maglevtrain:build");
                     BuilderJob.start(c.getSource(), net.minecraft.core.BlockPos.containing(c.getSource().getPosition()));
                     return 1;
                 }))

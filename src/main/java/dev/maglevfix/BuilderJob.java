@@ -32,6 +32,8 @@ public final class BuilderJob extends SavedData {
 
     private String dim = Level.OVERWORLD.location().toString();
     private int x, y, z, left, built;
+    /** 1 = waiting for the start section's terrain to load before placing station + train */
+    private int phase, prepTicks, ox, oy, oz;
     private boolean hasLine;
     /** stations along the line, west to east */
     final java.util.List<Station> stations = new java.util.ArrayList<>();
@@ -64,12 +66,14 @@ public final class BuilderJob extends SavedData {
         BuilderJob j = get(src.getServer());
         j.release(src.getServer());
         j.dim = src.getLevel().dimension().location().toString();
-        j.x = origin.getX() + SECTION; j.y = origin.getY(); j.z = origin.getZ();
-        j.left = TOTAL; j.built = 0; j.hasLine = true; j.nextName = 0;
+        j.ox = origin.getX(); j.oy = origin.getY(); j.oz = origin.getZ();
+        j.x = j.ox + SECTION; j.y = j.oy; j.z = j.oz;
+        j.left = 0; j.built = 0; j.hasLine = true; j.nextName = 0;
+        j.phase = 1; j.prepTicks = 0;
         j.stations.clear();
         j.stations.add(new Station("Maglev West", origin.getX() + STATION_X, origin.getY() + STATION_DY, origin.getZ() + STATION_DZ));
         j.setDirty();
-        broadcast(src.getServer(), "Station + train built. Laying " + TOTAL + " blocks of guideway east... (you can ride while it builds)", ChatFormatting.WHITE);
+        broadcast(src.getServer(), "Loading the terrain for the station... (a few seconds)", ChatFormatting.GRAY);
     }
 
     public static boolean more(MinecraftServer s) {
@@ -93,7 +97,8 @@ public final class BuilderJob extends SavedData {
         MinecraftServer s = e.getServer();
         if (s.getTickCount() % INTERVAL != 0) return;
         BuilderJob j = get(s);
-        if (j.left > 0) j.step(s);
+        if (j.phase == 1) j.prepare(s);
+        else if (j.left > 0) j.step(s);
         if (s.getTickCount() % 20 == 0) j.nameStations(s);
     }
 
@@ -118,6 +123,38 @@ public final class BuilderJob extends SavedData {
             } catch (ReflectiveOperationException ignored) {
             }
         }
+    }
+
+    /**
+     * Station section: /fill fails completely if ANY part of it is in an unloaded chunk, so first force-load every
+     * chunk the 256-block start section touches, wait until they're all loaded, then place station + train.
+     */
+    private void prepare(MinecraftServer s) {
+        ServerLevel lvl = level(s);
+        if (lvl == null) { phase = 0; return; }
+        boolean all = true;
+        for (int cx = (ox - 4) >> 4; cx <= (ox + SECTION + 2) >> 4; cx++)
+            for (int cz = (oz - 1) >> 4; cz <= (oz + Z_SPAN) >> 4; cz++) {
+                lvl.setChunkForced(cx, cz, true);
+                if (!lvl.hasChunk(cx, cz)) all = false;
+            }
+        prepTicks += INTERVAL;
+        if (!all && prepTicks < 600) return;                 // give background loading up to 30 s
+        for (int cx = (ox - 4) >> 4; cx <= (ox + SECTION + 2) >> 4; cx++)
+            for (int cz = (oz - 1) >> 4; cz <= (oz + Z_SPAN) >> 4; cz++)
+                lvl.getChunk(cx, cz);                          // anything still missing: load it now
+        CommandSourceStack at = s.createCommandSourceStack().withLevel(lvl).withPosition(new Vec3(ox, oy, oz))
+                .withSuppressedOutput().withPermission(2);
+        s.getCommands().performPrefixedCommand(at, "kill @e[type=minecraft:marker,tag=maglev_head]");
+        s.getCommands().performPrefixedCommand(at, "function maglevtrain:place");
+        for (int cx = (ox - 4) >> 4; cx < (ox + SECTION - SEG) >> 4; cx++)   // keep only the far end (builder start) forced
+            for (int cz = (oz - 1) >> 4; cz <= (oz + Z_SPAN) >> 4; cz++)
+                lvl.setChunkForced(cx, cz, false);
+        phase = 0; left = TOTAL;
+        setDirty();
+        broadcast(s, "Station + train built! Laying " + TOTAL + " blocks of guideway east... (you can ride while it builds)", ChatFormatting.WHITE);
+        s.getPlayerList().broadcastSystemMessage(Component.literal("  Next: right-click the station block in the platform floor -> Assemble Train. ")
+                .withStyle(ChatFormatting.GRAY).append(MaglevMenu.button("[Menu]", "/maglev", "Open the Maglev menu")), false);
     }
 
     private boolean isNearHead(BlockPos p) { return left > 0 && p.getX() >= x - SEG * 2; }
@@ -194,6 +231,7 @@ public final class BuilderJob extends SavedData {
         tag.putString("Dim", dim);
         tag.putInt("X", x); tag.putInt("Y", y); tag.putInt("Z", z);
         tag.putInt("Left", left); tag.putInt("Built", built); tag.putBoolean("HasLine", hasLine); tag.putInt("NextName", nextName);
+        tag.putInt("Phase", phase); tag.putInt("OX", ox); tag.putInt("OY", oy); tag.putInt("OZ", oz);
         net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
         for (Station st : stations) {
             CompoundTag t = new CompoundTag();
@@ -209,6 +247,7 @@ public final class BuilderJob extends SavedData {
         j.dim = tag.getString("Dim");
         j.x = tag.getInt("X"); j.y = tag.getInt("Y"); j.z = tag.getInt("Z");
         j.left = tag.getInt("Left"); j.built = tag.getInt("Built"); j.hasLine = tag.getBoolean("HasLine"); j.nextName = tag.getInt("NextName");
+        j.phase = tag.getInt("Phase"); j.ox = tag.getInt("OX"); j.oy = tag.getInt("OY"); j.oz = tag.getInt("OZ");
         for (net.minecraft.nbt.Tag t0 : tag.getList("Stations", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
             CompoundTag t = (CompoundTag) t0;
             Station st = new Station(t.getString("Name"), t.getInt("X"), t.getInt("Y"), t.getInt("Z"));
