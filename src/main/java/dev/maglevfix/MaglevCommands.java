@@ -1,0 +1,50 @@
+package dev.maglevfix;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+
+public final class MaglevCommands {
+    private MaglevCommands() {}
+
+    public static void register(CommandDispatcher<CommandSourceStack> d) {
+        d.register(Commands.literal("maglev")
+                .requires(s -> s.hasPermission(2))
+                .executes(MaglevCommands::help)
+                .then(Commands.literal("build").executes(c -> run(c, "function maglevtrain:build")))
+                .then(Commands.literal("more").executes(c -> run(c, "function maglevtrain:more")))
+                .then(Commands.literal("stop").executes(c -> run(c, "function maglevtrain:stop")))
+                .then(Commands.literal("speed")
+                        .then(Commands.argument("blocksPerSecond", DoubleArgumentType.doubleArg(10, 1000))
+                                .executes(c -> {
+                                    double v = DoubleArgumentType.getDouble(c, "blocksPerSecond");
+                                    MaglevConfig.TOP_SPEED.set(v);
+                                    MaglevConfig.SPEC.save();
+                                    boolean ok = CreateSpeed.apply(v, MaglevConfig.ACCELERATION.get());
+                                    c.getSource().sendSuccess(() -> Component.literal(ok
+                                            ? "Train top speed set to " + v + " blocks/s (" + Math.round(v * 3.6) + " km/h)"
+                                            : "Create isn't installed - nothing to change").withStyle(ok ? ChatFormatting.AQUA : ChatFormatting.RED), true);
+                                    return ok ? 1 : 0;
+                                }))));
+    }
+
+    private static int run(CommandContext<CommandSourceStack> c, String cmd) {
+        c.getSource().getServer().getCommands().performPrefixedCommand(c.getSource(), cmd);
+        return 1;
+    }
+
+    private static int help(CommandContext<CommandSourceStack> c) {
+        c.getSource().sendSystemMessage(Component.literal(
+                "Maglev commands:\n"
+              + " /maglev build - build a station + 4-car maglev here, then lay 8 km of guideway east\n"
+              + " /maglev more  - extend the line another 4 km\n"
+              + " /maglev stop  - stop the guideway builder\n"
+              + " /maglev speed <blocks/s> - set train top speed (now " + MaglevConfig.TOP_SPEED.get() + ")")
+                .withStyle(ChatFormatting.AQUA));
+        return 1;
+    }
+}
