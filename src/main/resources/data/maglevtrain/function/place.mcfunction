@@ -1,5 +1,5 @@
 # ===== start station section =====
-fill ~-2 ~0 ~1 ~191 ~5 ~9 air
+fill ~-2 ~0 ~1 ~191 ~7 ~11 air
 fill ~-2 ~-1 ~3 ~191 ~-1 ~9 minecraft:light_gray_concrete
 fill ~-2 ~-2 ~4 ~191 ~-2 ~8 minecraft:gray_concrete keep
 fill ~0 ~-3 ~6 ~1 ~-30 ~6 minecraft:light_gray_concrete keep

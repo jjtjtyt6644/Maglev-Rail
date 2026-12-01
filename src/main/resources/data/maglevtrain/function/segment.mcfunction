@@ -1,5 +1,5 @@
 # one 32-block piece of guideway
-fill ~0 ~0 ~3 ~31 ~5 ~9 air
+fill ~0 ~0 ~1 ~31 ~7 ~11 air
 fill ~0 ~-1 ~3 ~31 ~-1 ~9 minecraft:light_gray_concrete
 fill ~0 ~-2 ~4 ~31 ~-2 ~8 minecraft:gray_concrete keep
 fill ~0 ~-3 ~6 ~1 ~-30 ~6 minecraft:light_gray_concrete keep

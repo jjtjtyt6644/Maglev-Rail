@@ -15,9 +15,17 @@ public final class MaglevCommands {
         d.register(Commands.literal("maglev")
                 .requires(s -> s.hasPermission(2))
                 .executes(MaglevCommands::help)
-                .then(Commands.literal("build").executes(c -> run(c, "function maglevtrain:build")))
-                .then(Commands.literal("more").executes(c -> run(c, "function maglevtrain:more")))
-                .then(Commands.literal("stop").executes(c -> run(c, "function maglevtrain:stop")))
+                .then(Commands.literal("build").executes(c -> {
+                    run(c, "function maglevtrain:build");
+                    BuilderJob.start(c.getSource(), net.minecraft.core.BlockPos.containing(c.getSource().getPosition()));
+                    return 1;
+                }))
+                .then(Commands.literal("more").executes(c -> {
+                    if (BuilderJob.more(c.getSource().getServer())) return 1;
+                    c.getSource().sendFailure(Component.literal("No maglev line yet - use /maglev build first."));
+                    return 0;
+                }))
+                .then(Commands.literal("stop").executes(c -> { BuilderJob.stop(c.getSource().getServer()); return 1; }))
                 .then(Commands.literal("check").executes(c -> LineChecker.start(c.getSource())))
                 .then(Commands.literal("speed")
                         .then(Commands.argument("blocksPerSecond", DoubleArgumentType.doubleArg(10, 1000))

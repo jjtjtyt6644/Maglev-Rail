@@ -28,7 +28,8 @@
   - a start station with a canopy, a safety line and a station block that's already bound to the track
   - a **121-block, 4-car train** styled after Japan's L0 Series: a long tapered nose at both ends, a blue stripe, panoramic windows and a sky-light roof
   - an **elevated U-shaped guideway** with alternating blue/red magnet coils in the walls, glowing guide strips and concrete piers. It goes through mountains and over oceans.
-  - the line **builds itself 8 km east**, a few chunks at a time, with a terminal station at the far end
+  - the line **builds itself 8 km east**, one 32-block piece every half second. It loads the terrain first so no piece is ever skipped, keeps going after a restart, and puts a terminal station at the far end
+  - clears a margin around the line (2 blocks beside the walls, 7 blocks of headroom) so trees and hills never clip the train
 - 🤖 **Autodrive**: a ready-made **Maglev Autopilot** schedule and a villager conductor already in the cab. The train shuttles between the two stations by itself while you sit back and watch the scenery.
 - ⚡ **Fast**: raises Create's train limits to **100 blocks/s (360 km/h)**. You can change it with `/maglev speed`.
 - 🧲 **Floats**: the guideway walls hide the wheels, and magnetic sparks crackle under every train.
@@ -43,7 +44,7 @@ Needs operator / cheats (permission level 2).
 | `/maglev` | Shows help |
 | `/maglev build` | Builds the station + train where you stand (heading **east**, on your **south** side), then lays 8 km of guideway |
 | `/maglev more` | Extends the line another 4 km |
-| `/maglev stop` | Stops the guideway builder |
+| `/maglev stop` | Pauses the guideway builder (`/maglev more` resumes) |
 | `/maglev check` | Stand next to the track: walks the whole line and repairs any missing pieces |
 | `/maglev speed <blocks/s>` | Sets train top speed (e.g. `150`) |
 

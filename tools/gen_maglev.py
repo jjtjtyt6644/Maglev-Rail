@@ -121,11 +121,13 @@ STATION_X = FRONT_BOGEY + 1                  # marker 1 block ahead of the front
 DOORS = [d for c in CARS for d in (c[2] + 2, c[3] - 2)]
 
 # ---------------- guideway ----------------
-def guideway(x0, x1, out, clear_z0=ZW1):
+CLEAR_SIDE = 2           # extra blocks cleared beside the guideway walls
+CLEAR_UP = 7             # headroom: train is 4 tall (y1..y4), clear up to y7
+def guideway(x0, x1, out, clear_z0=ZP1):
     o = out.append
     def F(a, y1, z1, bb, y2, z2, blk, mode=""):
         o(f"fill ~{a} ~{y1} ~{z1} ~{bb} ~{y2} ~{z2} {blk}{(' ' + mode) if mode else ''}")
-    F(x0, 0, clear_z0, x1, 5, ZW2, "air")              # train is 4 tall: 6-high tunnel is enough
+    F(x0, 0, clear_z0, x1, CLEAR_UP, ZW2 + CLEAR_SIDE, "air")   # clear a margin around the line + train
     F(x0, -1, ZW1, x1, -1, ZW2, "minecraft:light_gray_concrete")
     F(x0, -2, ZG1, x1, -2, ZG2, "minecraft:gray_concrete", "keep")
     for xx in range(x0, x1 + 1):
@@ -202,43 +204,11 @@ SCHED = ("{Entries:["
          "{Instruction:{Id:\"create:destination\",Data:{Text:\"Maglev West\"}},Conditions:[[{Id:\"create:delay\",Data:{Value:15,TimeUnit:1}}]]}"
          "],Cyclic:1b}")
 write("build", [
-    "# Builds the maglev start station + 4-car train heading EAST (south of you), then auto-builds the line. Run via /maglev build.",
+    "# Builds the maglev start station + 4-car train heading EAST (south of you). The mod's Java builder then lays the line.",
+    "schedule clear maglevtrain:tick_builder",
+    "kill @e[type=minecraft:marker,tag=maglev_head]",
     "execute align xyz run function maglevtrain:place",
     f"give @s create:schedule[create:train_schedule={SCHED},minecraft:custom_name='\"Maglev Autopilot\"'] 1",
-    "scoreboard objectives add maglev dummy",
-    f"scoreboard players set #left maglev {TOTAL}",
-    "scoreboard players set #built maglev 0",
-    "scoreboard players set #1024 maglev 1024",
-    "kill @e[type=minecraft:marker,tag=maglev_head]",
-    f"execute align xyz positioned ~{SECTION} ~ ~ run summon minecraft:marker ~ ~ ~ {{Tags:[\"maglev_head\"]}}",
-    f"execute align xyz positioned ~{SECTION} ~ ~ run forceload add ~ ~ ~ ~",
-    "schedule function maglevtrain:tick_builder 5t",
-    msg(f"Station + train built. Laying {TOTAL} blocks of guideway east... (you can ride while it builds)"),
-])
-write("tick_builder", [
-    "execute as @e[type=minecraft:marker,tag=maglev_head,limit=1] at @s run function maglevtrain:step",
-    "execute if score #left maglev matches 1.. run schedule function maglevtrain:tick_builder 10t",
-])
-write("step", [
-    "# runs as + at the builder head",
-    f"forceload add ~ ~ ~{SEG * 3} ~{ZW2}",
-    "execute unless loaded ~0 ~ ~1 run return 0",
-    "execute unless loaded ~0 ~ ~9 run return 0",
-    "execute unless loaded ~16 ~ ~1 run return 0",
-    "execute unless loaded ~16 ~ ~9 run return 0",
-    "execute unless loaded ~31 ~ ~1 run return 0",
-    "execute unless loaded ~31 ~ ~9 run return 0",
-    f"execute if score #left maglev matches {TERMINAL + 1}.. run function maglevtrain:segment",
-    f"execute if score #left maglev matches ..{TERMINAL} run function maglevtrain:segment_terminal",
-    f"scoreboard players remove #left maglev {SEG}",
-    f"scoreboard players add #built maglev {SEG}",
-    f"tp @s ~{SEG} ~ ~",
-    f"forceload remove ~-{SEG * 3} ~ ~-1 ~{ZW2}",
-    "forceload add ~ ~ ~ ~",
-    "scoreboard players operation #tmp maglev = #built maglev",
-    "scoreboard players operation #tmp maglev %= #1024 maglev",
-    'execute if score #tmp maglev matches 0 run tellraw @a ["",{"text":"[Maglev] ","color":"aqua","bold":true},{"score":{"name":"#built","objective":"maglev"},"color":"white"},{"text":" blocks of guideway laid","color":"gray"}]',
-    "execute if score #left maglev matches ..0 at @s run function maglevtrain:finish",
 ])
 seg = ["# one 32-block piece of guideway"]
 guideway(0, SEG - 1, seg)
@@ -253,17 +223,7 @@ write("finish", [
     f"setblock ~ ~3 ~{ZC} minecraft:redstone_lamp[lit=true]",
     f"setblock ~-20 ~1 ~{ZP2} create:track_station{{TargetTrack:[I;0,-1,{ZC - ZP2}],TargetDirection:0b}}",
     f"setblock ~-24 ~2 ~{ZP2} minecraft:oak_sign[rotation=4]{{front_text:{{messages:['\"\"','\"MAGLEV EAST\"','\"\"','\"\"']}}}}",
-    f"forceload remove ~-{SEG * 3} ~ ~{SEG * 3} ~{ZW2}",
-    "forceload add ~ ~ ~ ~",
-    msg("Line finished! The east terminal station is at the end. Name it 'Maglev East' (and the start one 'Maglev West').", "green"),
 ])
-write("more", [
-    "# extend the line further east (run anywhere)",
-    "scoreboard players set #left maglev 4096",
-    "schedule function maglevtrain:tick_builder 5t",
-    msg("Extending the line another 4096 blocks..."),
-])
-write("stop", ["scoreboard players set #left maglev 0", msg("Builder stopped.", "yellow")])
 write("tick", [
     "# magnetic sparks under every train = levitation look",
     "execute as @e[type=create:carriage_contraption] at @s run particle minecraft:electric_spark ~ ~0.3 ~ 6 0.05 0.6 0 8",
