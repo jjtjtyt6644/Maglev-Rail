@@ -1,11 +1,11 @@
 # 32-block piece with terminal platform
-fill ~0 ~0 ~1 ~31 ~8 ~9 air
+fill ~0 ~0 ~1 ~31 ~5 ~9 air
 fill ~0 ~-1 ~3 ~31 ~-1 ~9 minecraft:light_gray_concrete
 fill ~0 ~-2 ~4 ~31 ~-2 ~8 minecraft:gray_concrete keep
-fill ~0 ~-3 ~5 ~1 ~-40 ~7 minecraft:light_gray_concrete keep
-fill ~0 ~-3 ~5 ~1 ~-40 ~7 minecraft:light_gray_concrete replace minecraft:water
-fill ~16 ~-3 ~5 ~17 ~-40 ~7 minecraft:light_gray_concrete keep
-fill ~16 ~-3 ~5 ~17 ~-40 ~7 minecraft:light_gray_concrete replace minecraft:water
+fill ~0 ~-3 ~6 ~1 ~-30 ~6 minecraft:light_gray_concrete keep
+fill ~0 ~-3 ~6 ~1 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
+fill ~16 ~-3 ~6 ~17 ~-30 ~6 minecraft:light_gray_concrete keep
+fill ~16 ~-3 ~6 ~17 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
 fill ~0 ~0 ~3 ~31 ~1 ~3 minecraft:light_gray_concrete
 fill ~0 ~0 ~9 ~31 ~1 ~9 minecraft:light_gray_concrete
 fill ~1 ~0 ~3 ~2 ~0 ~3 alexscaves:block_of_azure_neodymium

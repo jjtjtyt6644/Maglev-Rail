@@ -1,31 +1,31 @@
 # ===== start station section =====
-fill ~-2 ~0 ~1 ~191 ~8 ~9 air
+fill ~-2 ~0 ~1 ~191 ~5 ~9 air
 fill ~-2 ~-1 ~3 ~191 ~-1 ~9 minecraft:light_gray_concrete
 fill ~-2 ~-2 ~4 ~191 ~-2 ~8 minecraft:gray_concrete keep
-fill ~0 ~-3 ~5 ~1 ~-40 ~7 minecraft:light_gray_concrete keep
-fill ~0 ~-3 ~5 ~1 ~-40 ~7 minecraft:light_gray_concrete replace minecraft:water
-fill ~16 ~-3 ~5 ~17 ~-40 ~7 minecraft:light_gray_concrete keep
-fill ~16 ~-3 ~5 ~17 ~-40 ~7 minecraft:light_gray_concrete replace minecraft:water
-fill ~32 ~-3 ~5 ~33 ~-40 ~7 minecraft:light_gray_concrete keep
-fill ~32 ~-3 ~5 ~33 ~-40 ~7 minecraft:light_gray_concrete replace minecraft:water
-fill ~48 ~-3 ~5 ~49 ~-40 ~7 minecraft:light_gray_concrete keep
-fill ~48 ~-3 ~5 ~49 ~-40 ~7 minecraft:light_gray_concrete replace minecraft:water
-fill ~64 ~-3 ~5 ~65 ~-40 ~7 minecraft:light_gray_concrete keep
-fill ~64 ~-3 ~5 ~65 ~-40 ~7 minecraft:light_gray_concrete replace minecraft:water
-fill ~80 ~-3 ~5 ~81 ~-40 ~7 minecraft:light_gray_concrete keep
-fill ~80 ~-3 ~5 ~81 ~-40 ~7 minecraft:light_gray_concrete replace minecraft:water
-fill ~96 ~-3 ~5 ~97 ~-40 ~7 minecraft:light_gray_concrete keep
-fill ~96 ~-3 ~5 ~97 ~-40 ~7 minecraft:light_gray_concrete replace minecraft:water
-fill ~112 ~-3 ~5 ~113 ~-40 ~7 minecraft:light_gray_concrete keep
-fill ~112 ~-3 ~5 ~113 ~-40 ~7 minecraft:light_gray_concrete replace minecraft:water
-fill ~128 ~-3 ~5 ~129 ~-40 ~7 minecraft:light_gray_concrete keep
-fill ~128 ~-3 ~5 ~129 ~-40 ~7 minecraft:light_gray_concrete replace minecraft:water
-fill ~144 ~-3 ~5 ~145 ~-40 ~7 minecraft:light_gray_concrete keep
-fill ~144 ~-3 ~5 ~145 ~-40 ~7 minecraft:light_gray_concrete replace minecraft:water
-fill ~160 ~-3 ~5 ~161 ~-40 ~7 minecraft:light_gray_concrete keep
-fill ~160 ~-3 ~5 ~161 ~-40 ~7 minecraft:light_gray_concrete replace minecraft:water
-fill ~176 ~-3 ~5 ~177 ~-40 ~7 minecraft:light_gray_concrete keep
-fill ~176 ~-3 ~5 ~177 ~-40 ~7 minecraft:light_gray_concrete replace minecraft:water
+fill ~0 ~-3 ~6 ~1 ~-30 ~6 minecraft:light_gray_concrete keep
+fill ~0 ~-3 ~6 ~1 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
+fill ~16 ~-3 ~6 ~17 ~-30 ~6 minecraft:light_gray_concrete keep
+fill ~16 ~-3 ~6 ~17 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
+fill ~32 ~-3 ~6 ~33 ~-30 ~6 minecraft:light_gray_concrete keep
+fill ~32 ~-3 ~6 ~33 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
+fill ~48 ~-3 ~6 ~49 ~-30 ~6 minecraft:light_gray_concrete keep
+fill ~48 ~-3 ~6 ~49 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
+fill ~64 ~-3 ~6 ~65 ~-30 ~6 minecraft:light_gray_concrete keep
+fill ~64 ~-3 ~6 ~65 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
+fill ~80 ~-3 ~6 ~81 ~-30 ~6 minecraft:light_gray_concrete keep
+fill ~80 ~-3 ~6 ~81 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
+fill ~96 ~-3 ~6 ~97 ~-30 ~6 minecraft:light_gray_concrete keep
+fill ~96 ~-3 ~6 ~97 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
+fill ~112 ~-3 ~6 ~113 ~-30 ~6 minecraft:light_gray_concrete keep
+fill ~112 ~-3 ~6 ~113 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
+fill ~128 ~-3 ~6 ~129 ~-30 ~6 minecraft:light_gray_concrete keep
+fill ~128 ~-3 ~6 ~129 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
+fill ~144 ~-3 ~6 ~145 ~-30 ~6 minecraft:light_gray_concrete keep
+fill ~144 ~-3 ~6 ~145 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
+fill ~160 ~-3 ~6 ~161 ~-30 ~6 minecraft:light_gray_concrete keep
+fill ~160 ~-3 ~6 ~161 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
+fill ~176 ~-3 ~6 ~177 ~-30 ~6 minecraft:light_gray_concrete keep
+fill ~176 ~-3 ~6 ~177 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
 fill ~-2 ~0 ~3 ~191 ~1 ~3 minecraft:light_gray_concrete
 fill ~-2 ~0 ~9 ~191 ~1 ~9 minecraft:light_gray_concrete
 fill ~1 ~0 ~3 ~2 ~0 ~3 alexscaves:block_of_azure_neodymium

@@ -125,14 +125,14 @@ def guideway(x0, x1, out, clear_z0=ZW1):
     o = out.append
     def F(a, y1, z1, bb, y2, z2, blk, mode=""):
         o(f"fill ~{a} ~{y1} ~{z1} ~{bb} ~{y2} ~{z2} {blk}{(' ' + mode) if mode else ''}")
-    F(x0, 0, clear_z0, x1, 8, ZW2, "air")
+    F(x0, 0, clear_z0, x1, 5, ZW2, "air")              # train is 4 tall: 6-high tunnel is enough
     F(x0, -1, ZW1, x1, -1, ZW2, "minecraft:light_gray_concrete")
     F(x0, -2, ZG1, x1, -2, ZG2, "minecraft:gray_concrete", "keep")
     for xx in range(x0, x1 + 1):
         if xx % 16 == 0:                                       # T-piers to the ground / sea floor
             e = min(xx + 1, x1)
-            F(xx, -3, ZC - 1, e, -40, ZC + 1, "minecraft:light_gray_concrete", "keep")
-            F(xx, -3, ZC - 1, e, -40, ZC + 1, "minecraft:light_gray_concrete", "replace minecraft:water")
+            F(xx, -3, ZC, e, -30, ZC, "minecraft:light_gray_concrete", "keep")
+            F(xx, -3, ZC, e, -30, ZC, "minecraft:light_gray_concrete", "replace minecraft:water")
     F(x0, 0, ZW1, x1, 1, ZW1, "minecraft:light_gray_concrete")
     F(x0, 0, ZW2, x1, 1, ZW2, "minecraft:light_gray_concrete")
     for xx in range(x0, x1 + 1):                               # coils: N (blue) / S (red) poles
@@ -215,11 +215,11 @@ write("build", [
 ])
 write("tick_builder", [
     "execute as @e[type=minecraft:marker,tag=maglev_head,limit=1] at @s run function maglevtrain:step",
-    "execute if score #left maglev matches 1.. run schedule function maglevtrain:tick_builder 3t",
+    "execute if score #left maglev matches 1.. run schedule function maglevtrain:tick_builder 10t",
 ])
 write("step", [
     "# runs as + at the builder head",
-    f"forceload add ~ ~ ~{SEG * 6} ~{ZW2}",
+    f"forceload add ~ ~ ~{SEG * 3} ~{ZW2}",
     f"execute unless loaded ~{SEG - 1} ~ ~{ZW2} run return 0",
     "execute unless loaded ~ ~ ~ run return 0",
     f"execute if score #left maglev matches {TERMINAL + 1}.. run function maglevtrain:segment",
@@ -247,7 +247,7 @@ write("finish", [
     f"setblock ~ ~3 ~{ZC} minecraft:redstone_lamp[lit=true]",
     f"setblock ~-20 ~1 ~{ZP2} create:track_station{{TargetTrack:[I;0,-1,{ZC - ZP2}],TargetDirection:0b}}",
     f"setblock ~-24 ~2 ~{ZP2} minecraft:oak_sign[rotation=4]{{front_text:{{messages:['\"\"','\"MAGLEV EAST\"','\"\"','\"\"']}}}}",
-    f"forceload remove ~-{SEG * 6} ~ ~{SEG * 6} ~{ZW2}",
+    f"forceload remove ~-{SEG * 3} ~ ~{SEG * 3} ~{ZW2}",
     "forceload add ~ ~ ~ ~",
     msg("Line finished! The east terminal station is at the end. Name it 'Maglev East' (and the start one 'Maglev West').", "green"),
 ])

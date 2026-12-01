@@ -1,5 +1,5 @@
 # runs as + at the builder head
-forceload add ~ ~ ~192 ~9
+forceload add ~ ~ ~96 ~9
 execute unless loaded ~31 ~ ~9 run return 0
 execute unless loaded ~ ~ ~ run return 0
 execute if score #left maglev matches 161.. run function maglevtrain:segment
