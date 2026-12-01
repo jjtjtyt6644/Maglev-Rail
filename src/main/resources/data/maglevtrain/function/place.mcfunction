@@ -1,7 +1,7 @@
 # ===== start station section =====
-fill ~-2 ~0 ~1 ~191 ~7 ~11 air
-fill ~-2 ~-1 ~3 ~191 ~-1 ~9 minecraft:light_gray_concrete
-fill ~-2 ~-2 ~4 ~191 ~-2 ~8 minecraft:gray_concrete keep
+fill ~-2 ~0 ~1 ~255 ~7 ~11 air
+fill ~-2 ~-1 ~3 ~255 ~-1 ~9 minecraft:light_gray_concrete
+fill ~-2 ~-2 ~4 ~255 ~-2 ~8 minecraft:gray_concrete keep
 fill ~0 ~-3 ~6 ~1 ~-30 ~6 minecraft:light_gray_concrete keep
 fill ~0 ~-3 ~6 ~1 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
 fill ~16 ~-3 ~6 ~17 ~-30 ~6 minecraft:light_gray_concrete keep
@@ -26,8 +26,16 @@ fill ~160 ~-3 ~6 ~161 ~-30 ~6 minecraft:light_gray_concrete keep
 fill ~160 ~-3 ~6 ~161 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
 fill ~176 ~-3 ~6 ~177 ~-30 ~6 minecraft:light_gray_concrete keep
 fill ~176 ~-3 ~6 ~177 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
-fill ~-2 ~0 ~3 ~191 ~1 ~3 minecraft:light_gray_concrete
-fill ~-2 ~0 ~9 ~191 ~1 ~9 minecraft:light_gray_concrete
+fill ~192 ~-3 ~6 ~193 ~-30 ~6 minecraft:light_gray_concrete keep
+fill ~192 ~-3 ~6 ~193 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
+fill ~208 ~-3 ~6 ~209 ~-30 ~6 minecraft:light_gray_concrete keep
+fill ~208 ~-3 ~6 ~209 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
+fill ~224 ~-3 ~6 ~225 ~-30 ~6 minecraft:light_gray_concrete keep
+fill ~224 ~-3 ~6 ~225 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
+fill ~240 ~-3 ~6 ~241 ~-30 ~6 minecraft:light_gray_concrete keep
+fill ~240 ~-3 ~6 ~241 ~-30 ~6 minecraft:light_gray_concrete replace minecraft:water
+fill ~-2 ~0 ~3 ~255 ~1 ~3 minecraft:light_gray_concrete
+fill ~-2 ~0 ~9 ~255 ~1 ~9 minecraft:light_gray_concrete
 fill ~1 ~0 ~3 ~2 ~0 ~3 alexscaves:block_of_azure_neodymium
 fill ~1 ~0 ~9 ~2 ~0 ~9 alexscaves:block_of_azure_neodymium
 fill ~5 ~0 ~3 ~6 ~0 ~3 alexscaves:block_of_scarlet_neodymium
@@ -124,9 +132,41 @@ fill ~185 ~0 ~3 ~186 ~0 ~3 alexscaves:block_of_azure_neodymium
 fill ~185 ~0 ~9 ~186 ~0 ~9 alexscaves:block_of_azure_neodymium
 fill ~189 ~0 ~3 ~190 ~0 ~3 alexscaves:block_of_scarlet_neodymium
 fill ~189 ~0 ~9 ~190 ~0 ~9 alexscaves:block_of_scarlet_neodymium
-fill ~-2 ~0 ~4 ~191 ~0 ~4 alexscaves:magnetic_levitation_rail[shape=east_west]
-fill ~-2 ~0 ~8 ~191 ~0 ~8 alexscaves:magnetic_levitation_rail[shape=east_west]
-fill ~-2 ~0 ~6 ~191 ~0 ~6 create:track[shape=xo]
+fill ~193 ~0 ~3 ~194 ~0 ~3 alexscaves:block_of_azure_neodymium
+fill ~193 ~0 ~9 ~194 ~0 ~9 alexscaves:block_of_azure_neodymium
+fill ~197 ~0 ~3 ~198 ~0 ~3 alexscaves:block_of_scarlet_neodymium
+fill ~197 ~0 ~9 ~198 ~0 ~9 alexscaves:block_of_scarlet_neodymium
+fill ~201 ~0 ~3 ~202 ~0 ~3 alexscaves:block_of_azure_neodymium
+fill ~201 ~0 ~9 ~202 ~0 ~9 alexscaves:block_of_azure_neodymium
+fill ~205 ~0 ~3 ~206 ~0 ~3 alexscaves:block_of_scarlet_neodymium
+fill ~205 ~0 ~9 ~206 ~0 ~9 alexscaves:block_of_scarlet_neodymium
+fill ~209 ~0 ~3 ~210 ~0 ~3 alexscaves:block_of_azure_neodymium
+fill ~209 ~0 ~9 ~210 ~0 ~9 alexscaves:block_of_azure_neodymium
+fill ~213 ~0 ~3 ~214 ~0 ~3 alexscaves:block_of_scarlet_neodymium
+fill ~213 ~0 ~9 ~214 ~0 ~9 alexscaves:block_of_scarlet_neodymium
+fill ~217 ~0 ~3 ~218 ~0 ~3 alexscaves:block_of_azure_neodymium
+fill ~217 ~0 ~9 ~218 ~0 ~9 alexscaves:block_of_azure_neodymium
+fill ~221 ~0 ~3 ~222 ~0 ~3 alexscaves:block_of_scarlet_neodymium
+fill ~221 ~0 ~9 ~222 ~0 ~9 alexscaves:block_of_scarlet_neodymium
+fill ~225 ~0 ~3 ~226 ~0 ~3 alexscaves:block_of_azure_neodymium
+fill ~225 ~0 ~9 ~226 ~0 ~9 alexscaves:block_of_azure_neodymium
+fill ~229 ~0 ~3 ~230 ~0 ~3 alexscaves:block_of_scarlet_neodymium
+fill ~229 ~0 ~9 ~230 ~0 ~9 alexscaves:block_of_scarlet_neodymium
+fill ~233 ~0 ~3 ~234 ~0 ~3 alexscaves:block_of_azure_neodymium
+fill ~233 ~0 ~9 ~234 ~0 ~9 alexscaves:block_of_azure_neodymium
+fill ~237 ~0 ~3 ~238 ~0 ~3 alexscaves:block_of_scarlet_neodymium
+fill ~237 ~0 ~9 ~238 ~0 ~9 alexscaves:block_of_scarlet_neodymium
+fill ~241 ~0 ~3 ~242 ~0 ~3 alexscaves:block_of_azure_neodymium
+fill ~241 ~0 ~9 ~242 ~0 ~9 alexscaves:block_of_azure_neodymium
+fill ~245 ~0 ~3 ~246 ~0 ~3 alexscaves:block_of_scarlet_neodymium
+fill ~245 ~0 ~9 ~246 ~0 ~9 alexscaves:block_of_scarlet_neodymium
+fill ~249 ~0 ~3 ~250 ~0 ~3 alexscaves:block_of_azure_neodymium
+fill ~249 ~0 ~9 ~250 ~0 ~9 alexscaves:block_of_azure_neodymium
+fill ~253 ~0 ~3 ~254 ~0 ~3 alexscaves:block_of_scarlet_neodymium
+fill ~253 ~0 ~9 ~254 ~0 ~9 alexscaves:block_of_scarlet_neodymium
+fill ~-2 ~0 ~4 ~255 ~0 ~4 alexscaves:magnetic_levitation_rail[shape=east_west]
+fill ~-2 ~0 ~8 ~255 ~0 ~8 alexscaves:magnetic_levitation_rail[shape=east_west]
+fill ~-2 ~0 ~6 ~255 ~0 ~6 create:track[shape=xo]
 setblock ~8 ~2 ~3 alexscaves:magnetic_light[facing=up]
 setblock ~8 ~2 ~9 alexscaves:magnetic_light[facing=up]
 setblock ~24 ~2 ~3 alexscaves:magnetic_light[facing=up]
@@ -151,10 +191,18 @@ setblock ~168 ~2 ~3 alexscaves:magnetic_light[facing=up]
 setblock ~168 ~2 ~9 alexscaves:magnetic_light[facing=up]
 setblock ~184 ~2 ~3 alexscaves:magnetic_light[facing=up]
 setblock ~184 ~2 ~9 alexscaves:magnetic_light[facing=up]
-fill ~8 ~0 ~1 ~112 ~8 ~2 air
-fill ~8 ~-1 ~1 ~112 ~1 ~2 minecraft:smooth_quartz
-fill ~8 ~1 ~3 ~112 ~1 ~3 minecraft:yellow_concrete
-fill ~8 ~1 ~4 ~112 ~1 ~4 minecraft:smooth_quartz_slab[type=top]
+setblock ~200 ~2 ~3 alexscaves:magnetic_light[facing=up]
+setblock ~200 ~2 ~9 alexscaves:magnetic_light[facing=up]
+setblock ~216 ~2 ~3 alexscaves:magnetic_light[facing=up]
+setblock ~216 ~2 ~9 alexscaves:magnetic_light[facing=up]
+setblock ~232 ~2 ~3 alexscaves:magnetic_light[facing=up]
+setblock ~232 ~2 ~9 alexscaves:magnetic_light[facing=up]
+setblock ~248 ~2 ~3 alexscaves:magnetic_light[facing=up]
+setblock ~248 ~2 ~9 alexscaves:magnetic_light[facing=up]
+fill ~8 ~0 ~1 ~232 ~8 ~2 air
+fill ~8 ~-1 ~1 ~232 ~1 ~2 minecraft:smooth_quartz
+fill ~8 ~1 ~3 ~232 ~1 ~3 minecraft:yellow_concrete
+fill ~8 ~1 ~4 ~232 ~1 ~4 minecraft:smooth_quartz_slab[type=top]
 setblock ~8 ~6 ~2 alexscaves:magnetic_light[facing=down]
 fill ~12 ~2 ~1 ~12 ~6 ~1 minecraft:quartz_pillar
 setblock ~16 ~6 ~2 alexscaves:magnetic_light[facing=down]
@@ -182,8 +230,38 @@ fill ~100 ~2 ~1 ~100 ~6 ~1 minecraft:quartz_pillar
 setblock ~104 ~6 ~2 alexscaves:magnetic_light[facing=down]
 fill ~108 ~2 ~1 ~108 ~6 ~1 minecraft:quartz_pillar
 setblock ~112 ~6 ~2 alexscaves:magnetic_light[facing=down]
-fill ~8 ~7 ~1 ~112 ~7 ~3 minecraft:smooth_quartz_slab[type=bottom]
-fill ~8 ~7 ~2 ~112 ~7 ~2 minecraft:light_blue_stained_glass
+fill ~116 ~2 ~1 ~116 ~6 ~1 minecraft:quartz_pillar
+setblock ~120 ~6 ~2 alexscaves:magnetic_light[facing=down]
+fill ~124 ~2 ~1 ~124 ~6 ~1 minecraft:quartz_pillar
+setblock ~128 ~6 ~2 alexscaves:magnetic_light[facing=down]
+fill ~132 ~2 ~1 ~132 ~6 ~1 minecraft:quartz_pillar
+setblock ~136 ~6 ~2 alexscaves:magnetic_light[facing=down]
+fill ~140 ~2 ~1 ~140 ~6 ~1 minecraft:quartz_pillar
+setblock ~144 ~6 ~2 alexscaves:magnetic_light[facing=down]
+fill ~148 ~2 ~1 ~148 ~6 ~1 minecraft:quartz_pillar
+setblock ~152 ~6 ~2 alexscaves:magnetic_light[facing=down]
+fill ~156 ~2 ~1 ~156 ~6 ~1 minecraft:quartz_pillar
+setblock ~160 ~6 ~2 alexscaves:magnetic_light[facing=down]
+fill ~164 ~2 ~1 ~164 ~6 ~1 minecraft:quartz_pillar
+setblock ~168 ~6 ~2 alexscaves:magnetic_light[facing=down]
+fill ~172 ~2 ~1 ~172 ~6 ~1 minecraft:quartz_pillar
+setblock ~176 ~6 ~2 alexscaves:magnetic_light[facing=down]
+fill ~180 ~2 ~1 ~180 ~6 ~1 minecraft:quartz_pillar
+setblock ~184 ~6 ~2 alexscaves:magnetic_light[facing=down]
+fill ~188 ~2 ~1 ~188 ~6 ~1 minecraft:quartz_pillar
+setblock ~192 ~6 ~2 alexscaves:magnetic_light[facing=down]
+fill ~196 ~2 ~1 ~196 ~6 ~1 minecraft:quartz_pillar
+setblock ~200 ~6 ~2 alexscaves:magnetic_light[facing=down]
+fill ~204 ~2 ~1 ~204 ~6 ~1 minecraft:quartz_pillar
+setblock ~208 ~6 ~2 alexscaves:magnetic_light[facing=down]
+fill ~212 ~2 ~1 ~212 ~6 ~1 minecraft:quartz_pillar
+setblock ~216 ~6 ~2 alexscaves:magnetic_light[facing=down]
+fill ~220 ~2 ~1 ~220 ~6 ~1 minecraft:quartz_pillar
+setblock ~224 ~6 ~2 alexscaves:magnetic_light[facing=down]
+fill ~228 ~2 ~1 ~228 ~6 ~1 minecraft:quartz_pillar
+setblock ~232 ~6 ~2 alexscaves:magnetic_light[facing=down]
+fill ~8 ~7 ~1 ~232 ~7 ~3 minecraft:smooth_quartz_slab[type=bottom]
+fill ~8 ~7 ~2 ~232 ~7 ~2 minecraft:light_blue_stained_glass
 setblock ~6 ~0 ~1 minecraft:smooth_quartz_stairs[facing=east]
 setblock ~6 ~0 ~2 minecraft:smooth_quartz_stairs[facing=east]
 fill ~7 ~0 ~1 ~7 ~0 ~2 minecraft:smooth_quartz

@@ -21,7 +21,11 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  * the piece touches is loaded (generating it if needed), so pieces can never be skipped. Survives restarts.
  */
 public final class BuilderJob extends SavedData {
-    public static final int SECTION = 192;   // the start station section built by place.mcfunction
+    public static final int SECTION = 256;   // the start station section built by place.mcfunction (gen_maglev.py SECTION)
+    private static final int STATION_X = 107, STATION_DY = 1, STATION_DZ = 2;   // start station block, relative to /maglev build spot
+    private static final int STOP_EVERY = 2048, STOP_HALF = 128;                 // a stop every 2 km, 256-block platform
+    private static final String[] NAMES = {"Azure Junction", "Scarlet Pass", "Lodestone", "Flux Valley", "Neodymium Heights",
+            "Galena Park", "Tesla Point", "Ferrous Falls", "Polarity Bay", "Magnetar", "Coil Harbour", "Levitas"};
     public static final int TOTAL = 8192;
     public static final int MORE = 4096;
     private static final int SEG = 32, TERMINAL = 160, AHEAD = 96, Z_SPAN = 12, INTERVAL = 10;
@@ -29,6 +33,26 @@ public final class BuilderJob extends SavedData {
     private String dim = Level.OVERWORLD.location().toString();
     private int x, y, z, left, built;
     private boolean hasLine;
+    /** stations along the line, west to east */
+    final java.util.List<Station> stations = new java.util.ArrayList<>();
+    private int nextName;
+
+    static final class Station {
+        String name; int x, y, z; boolean named;
+        Station(String name, int x, int y, int z) { this.name = name; this.x = x; this.y = y; this.z = z; }
+        BlockPos pos() { return new BlockPos(x, y, z); }
+    }
+
+    static BuilderJob of(MinecraftServer s) { return get(s); }
+    int left() { return left; }
+    int built() { return built; }
+    boolean hasLine() { return hasLine; }
+
+    private String nextName() {
+        String n = nextName < NAMES.length ? NAMES[nextName] : "Maglev Stop " + (nextName + 1);
+        nextName++;
+        return n;
+    }
 
     private static BuilderJob get(MinecraftServer s) {
         return s.overworld().getDataStorage().computeIfAbsent(
@@ -41,7 +65,9 @@ public final class BuilderJob extends SavedData {
         j.release(src.getServer());
         j.dim = src.getLevel().dimension().location().toString();
         j.x = origin.getX() + SECTION; j.y = origin.getY(); j.z = origin.getZ();
-        j.left = TOTAL; j.built = 0; j.hasLine = true;
+        j.left = TOTAL; j.built = 0; j.hasLine = true; j.nextName = 0;
+        j.stations.clear();
+        j.stations.add(new Station("Maglev West", origin.getX() + STATION_X, origin.getY() + STATION_DY, origin.getZ() + STATION_DZ));
         j.setDirty();
         broadcast(src.getServer(), "Station + train built. Laying " + TOTAL + " blocks of guideway east... (you can ride while it builds)", ChatFormatting.WHITE);
     }
@@ -49,7 +75,10 @@ public final class BuilderJob extends SavedData {
     public static boolean more(MinecraftServer s) {
         BuilderJob j = get(s);
         if (!j.hasLine) return false;
-        j.left += MORE; j.setDirty();
+        j.left += MORE;
+        // the old end station becomes a normal stop; the new end will be the new 'Maglev East'
+        for (Station st : j.stations) if (st.name.equals("Maglev East")) { st.name = j.nextName(); st.named = false; }
+        j.setDirty();
         broadcast(s, "Extending the line another " + MORE + " blocks...", ChatFormatting.WHITE);
         return true;
     }
@@ -65,6 +94,38 @@ public final class BuilderJob extends SavedData {
         if (s.getTickCount() % INTERVAL != 0) return;
         BuilderJob j = get(s);
         if (j.left > 0) j.step(s);
+        if (s.getTickCount() % 20 == 0) j.nameStations(s);
+    }
+
+    /** Create only creates the station a few ticks after the block is placed, so keep trying until it takes the name. */
+    private void nameStations(MinecraftServer s) {
+        ServerLevel lvl = level(s);
+        if (lvl == null) return;
+        for (Station st : stations) {
+            if (st.named) continue;
+            BlockPos p = st.pos();
+            lvl.setChunkForced(p.getX() >> 4, p.getZ() >> 4, true);   // keep it loaded until named
+            if (!lvl.isLoaded(p)) continue;
+            var be = lvl.getBlockEntity(p);
+            if (be == null) continue;
+            try {
+                Object ok = be.getClass().getMethod("updateName", String.class).invoke(be, st.name);
+                if (Boolean.TRUE.equals(ok)) {
+                    st.named = true;
+                    if (!isNearHead(p)) lvl.setChunkForced(p.getX() >> 4, p.getZ() >> 4, false);
+                    setDirty();
+                }
+            } catch (ReflectiveOperationException ignored) {
+            }
+        }
+    }
+
+    private boolean isNearHead(BlockPos p) { return left > 0 && p.getX() >= x - SEG * 2; }
+
+    /** Is this piece (starting 'b' blocks after the start section) part of a mid-line stop's platform? */
+    private boolean inStopZone(int b) {
+        int m = Math.round(b / (float) STOP_EVERY) * STOP_EVERY;
+        return m > 0 && b >= m - STOP_HALF && b < m + STOP_HALF && left - (m - b) > STOP_EVERY / 2;
     }
 
     private ServerLevel level(MinecraftServer s) {
@@ -82,7 +143,14 @@ public final class BuilderJob extends SavedData {
         for (int cx = (x - 1) >> 4; cx <= (x + SEG) >> 4; cx++)
             for (int cz = (z - 1) >> 4; cz <= (z + Z_SPAN) >> 4; cz++)
                 lvl.getChunk(cx, cz);
-        run(s, lvl, left <= TERMINAL ? "function maglevtrain:segment_terminal" : "function maglevtrain:segment");
+        run(s, lvl, left <= TERMINAL || inStopZone(built) ? "function maglevtrain:segment_terminal" : "function maglevtrain:segment");
+        if (built > 0 && built % STOP_EVERY == 0 && inStopZone(built)) {      // a stop: station right at this piece's start
+            String name = nextName();
+            run(s, lvl, "setblock ~ ~1 ~2 create:track_station{TargetTrack:[I;0,-1,4],TargetDirection:0b}");
+            run(s, lvl, "setblock ~-4 ~2 ~2 minecraft:oak_sign[rotation=4]{front_text:{messages:['\"\"','\"" + name.toUpperCase() + "\"','\"\"','\"\"']}}");
+            stations.add(new Station(name, x, y + 1, z + 2));
+            broadcast(s, "New station: " + name, ChatFormatting.AQUA);
+        }
         // release chunks we've passed
         for (int cx = (x - SEG) >> 4; cx < (x - 1) >> 4; cx++)
             for (int cz = (z - 1) >> 4; cz <= (z + Z_SPAN) >> 4; cz++)
@@ -92,8 +160,10 @@ public final class BuilderJob extends SavedData {
         if (left <= 0) {
             left = 0;
             run(s, lvl, "function maglevtrain:finish");
+            stations.add(new Station("Maglev East", x - 20, y + 1, z + 2));
             release(s);
-            broadcast(s, "Line finished (" + (built + SECTION) + " blocks)! Name the end station 'Maglev East' and the start one 'Maglev West'.", ChatFormatting.GREEN);
+            broadcast(s, "Line finished: " + (built + SECTION) + " blocks, " + stations.size() + " stations (named automatically).", ChatFormatting.GREEN);
+            s.getPlayerList().broadcastSystemMessage(Component.literal("  ").append(MaglevMenu.button("[Get Autopilot]", "/maglev autopilot", "Schedule that stops at every station")), false);
         }
         setDirty();
     }
@@ -123,7 +193,14 @@ public final class BuilderJob extends SavedData {
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.putString("Dim", dim);
         tag.putInt("X", x); tag.putInt("Y", y); tag.putInt("Z", z);
-        tag.putInt("Left", left); tag.putInt("Built", built); tag.putBoolean("HasLine", hasLine);
+        tag.putInt("Left", left); tag.putInt("Built", built); tag.putBoolean("HasLine", hasLine); tag.putInt("NextName", nextName);
+        net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
+        for (Station st : stations) {
+            CompoundTag t = new CompoundTag();
+            t.putString("Name", st.name); t.putInt("X", st.x); t.putInt("Y", st.y); t.putInt("Z", st.z); t.putBoolean("Named", st.named);
+            list.add(t);
+        }
+        tag.put("Stations", list);
         return tag;
     }
 
@@ -131,7 +208,13 @@ public final class BuilderJob extends SavedData {
         BuilderJob j = new BuilderJob();
         j.dim = tag.getString("Dim");
         j.x = tag.getInt("X"); j.y = tag.getInt("Y"); j.z = tag.getInt("Z");
-        j.left = tag.getInt("Left"); j.built = tag.getInt("Built"); j.hasLine = tag.getBoolean("HasLine");
+        j.left = tag.getInt("Left"); j.built = tag.getInt("Built"); j.hasLine = tag.getBoolean("HasLine"); j.nextName = tag.getInt("NextName");
+        for (net.minecraft.nbt.Tag t0 : tag.getList("Stations", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+            CompoundTag t = (CompoundTag) t0;
+            Station st = new Station(t.getString("Name"), t.getInt("X"), t.getInt("Y"), t.getInt("Z"));
+            st.named = t.getBoolean("Named");
+            j.stations.add(st);
+        }
         return j;
     }
 }

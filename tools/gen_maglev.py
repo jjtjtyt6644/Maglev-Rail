@@ -168,7 +168,7 @@ def write(name, lines):
     os.makedirs(FN, exist_ok=True)
     open(os.path.join(FN, name + ".mcfunction"), "w", newline="\n").write("\n".join(lines) + "\n")
 
-SECTION = 192            # start section x-2..191; the auto-builder continues from x192
+SECTION = 256            # start section x-2..255; the Java builder (BuilderJob.SECTION) continues from x256
 SEG = 32
 TOTAL = 8192             # auto-built length (blocks)
 TERMINAL = 160           # last 160 blocks get a platform
@@ -178,7 +178,8 @@ def msg(text, color="white"):
 # ---- place: station section + train ----
 P = ["# ===== start station section ====="]
 guideway(-2, SECTION - 1, P, clear_z0=ZP1)
-P0, P1 = min(DOORS) - 5, max(DOORS) + 5
+# the platform also covers where a train coming back WEST stops (its rear bogey at the marker)
+P0, P1 = min(DOORS) - 5, STATION_X + LEN + 4
 platform(P0, P1, P)
 P += [f"setblock ~{P0-2} ~0 ~{ZP1} {QST('east')}", f"setblock ~{P0-2} ~0 ~{ZP2} {QST('east')}",
       f"fill ~{P0-1} ~0 ~{ZP1} ~{P0-1} ~0 ~{ZP2} {Q}",
@@ -208,7 +209,6 @@ write("build", [
     "schedule clear maglevtrain:tick_builder",
     "kill @e[type=minecraft:marker,tag=maglev_head]",
     "execute align xyz run function maglevtrain:place",
-    f"give @s create:schedule[create:train_schedule={SCHED},minecraft:custom_name='\"Maglev Autopilot\"'] 1",
 ])
 seg = ["# one 32-block piece of guideway"]
 guideway(0, SEG - 1, seg)

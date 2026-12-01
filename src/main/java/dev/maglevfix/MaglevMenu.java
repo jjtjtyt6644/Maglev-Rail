@@ -1,0 +1,89 @@
+package dev.maglevfix;
+
+import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+
+/** The clickable chat menu shown by /maglev. */
+public final class MaglevMenu {
+    private MaglevMenu() {}
+
+    static MutableComponent button(String label, String command, String hover) {
+        return Component.literal(label).withStyle(Style.EMPTY.withColor(ChatFormatting.AQUA)
+                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command))
+                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(hover))));
+    }
+
+    private static MutableComponent suggest(String label, String command, String hover) {
+        return Component.literal(label).withStyle(Style.EMPTY.withColor(ChatFormatting.YELLOW)
+                .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, command))
+                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(hover))));
+    }
+
+    private static MutableComponent gray(String s) { return Component.literal(s).withStyle(ChatFormatting.GRAY); }
+
+    public static int show(CommandSourceStack src) {
+        BuilderJob j = BuilderJob.of(src.getServer());
+        MutableComponent m = Component.literal("\n===== MAGLEV RAIL =====\n").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD);
+
+        m.append(gray("Line: "));
+        if (!j.hasLine()) m.append(Component.literal("none yet").withStyle(ChatFormatting.WHITE));
+        else if (j.left() > 0) m.append(Component.literal("building... " + j.built() + " laid, " + j.left() + " to go").withStyle(ChatFormatting.YELLOW));
+        else m.append(Component.literal((j.built() + BuilderJob.SECTION) + " blocks, finished").withStyle(ChatFormatting.GREEN));
+        m.append("\n");
+
+        m.append(button("[Build here]", "/maglev build", "Build a station + 4-car maglev where you stand, then lay 8 km of line EAST (on your south side)"))
+         .append(" ").append(button("[Extend +4 km]", "/maglev more", "Keep building the line further east"))
+         .append(" ").append(button("[Pause]", "/maglev stop", "Pause the builder (Extend resumes)"))
+         .append(" ").append(button("[Repair]", "/maglev check", "Stand by the track: finds and fixes gaps in the whole line"))
+         .append("\n");
+
+        m.append(gray("Speed (now " + Math.round(MaglevConfig.TOP_SPEED.get()) + " b/s = " + Math.round(MaglevConfig.TOP_SPEED.get() * 3.6) + " km/h): "));
+        for (int v : new int[]{60, 100, 150, 200})
+            m.append(button("[" + v + "]", "/maglev speed " + v, v + " blocks/s = " + Math.round(v * 3.6) + " km/h")).append(" ");
+        m.append(suggest("[custom]", "/maglev speed ", "Type your own speed")).append("\n");
+
+        m.append(button("[Get Autopilot]", "/maglev autopilot", "A schedule that stops at every station, there and back. Right-click the Conductor with it."))
+         .append(gray("  (sit in a seat when it goes fast!)\n"));
+
+        if (!j.stations.isEmpty()) {
+            m.append(gray("Stations:\n"));
+            for (BuilderJob.Station st : j.stations) {
+                m.append(Component.literal("  - " + st.name + " ").withStyle(st.named ? ChatFormatting.WHITE : ChatFormatting.DARK_GRAY))
+                 .append(button("[TP]", "/tp @s " + st.x + " " + (st.y + 1) + " " + st.z, "Teleport to the platform"))
+                 .append(st.named ? Component.empty() : gray(" (naming...)"))
+                 .append("\n");
+            }
+        }
+        src.sendSystemMessage(m);
+        return 1;
+    }
+
+    /** Gives a schedule visiting every station west -> east -> west. */
+    public static int autopilot(CommandSourceStack src) {
+        BuilderJob j = BuilderJob.of(src.getServer());
+        if (j.stations.size() < 2) {
+            src.sendFailure(Component.literal("Need at least 2 stations - build the line first (it adds stations as it goes)."));
+            return 0;
+        }
+        java.util.List<String> order = new java.util.ArrayList<>();
+        for (BuilderJob.Station st : j.stations) order.add(st.name);
+        for (int i = j.stations.size() - 2; i >= 1; i--) order.add(j.stations.get(i).name);
+        StringBuilder sb = new StringBuilder("{Entries:[");
+        for (int i = 0; i < order.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append("{Instruction:{Id:\"create:destination\",Data:{Text:\"").append(order.get(i).replace("\"", ""))
+              .append("\"}},Conditions:[[{Id:\"create:delay\",Data:{Value:15,TimeUnit:1}}]]}");
+        }
+        sb.append("],Cyclic:1b}");
+        src.getServer().getCommands().performPrefixedCommand(src,
+                "give @s create:schedule[create:train_schedule=" + sb + ",minecraft:custom_name='\"Maglev Autopilot\"'] 1");
+        src.sendSuccess(() -> Component.literal("Autopilot covers " + j.stations.size() + " stations. Right-click the Conductor in the front cab with it, then sit down.")
+                .withStyle(ChatFormatting.AQUA), false);
+        return 1;
+    }
+}

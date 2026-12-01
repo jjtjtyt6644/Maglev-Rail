@@ -14,7 +14,9 @@ public final class MaglevCommands {
     public static void register(CommandDispatcher<CommandSourceStack> d) {
         d.register(Commands.literal("maglev")
                 .requires(s -> s.hasPermission(2))
-                .executes(MaglevCommands::help)
+                .executes(c -> MaglevMenu.show(c.getSource()))
+                .then(Commands.literal("menu").executes(c -> MaglevMenu.show(c.getSource())))
+                .then(Commands.literal("autopilot").executes(c -> MaglevMenu.autopilot(c.getSource())))
                 .then(Commands.literal("build").executes(c -> {
                     run(c, "function maglevtrain:build");
                     BuilderJob.start(c.getSource(), net.minecraft.core.BlockPos.containing(c.getSource().getPosition()));

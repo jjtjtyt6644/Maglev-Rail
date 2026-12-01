@@ -30,6 +30,7 @@
   - an **elevated U-shaped guideway** with alternating blue/red magnet coils in the walls, glowing guide strips and concrete piers. It goes through mountains and over oceans.
   - the line **builds itself 8 km east**, one 32-block piece every half second. It loads the terrain first so no piece is ever skipped, keeps going after a restart, and puts a terminal station at the far end
   - clears a margin around the line (2 blocks beside the walls, 7 blocks of headroom) so trees and hills never clip the train
+- 🚉 **Stations everywhere**: a stop with its own platform every 2 km, and every station is **named automatically** (Maglev West, Azure Junction, Scarlet Pass, ... Maglev East), with signs
 - 🤖 **Autodrive**: a ready-made **Maglev Autopilot** schedule and a villager conductor already in the cab. The train shuttles between the two stations by itself while you sit back and watch the scenery.
 - ⚡ **Fast**: raises Create's train limits to **100 blocks/s (360 km/h)**. You can change it with `/maglev speed`.
 - 🧲 **Floats**: the guideway walls hide the wheels, and magnetic sparks crackle under every train.
@@ -41,21 +42,21 @@ Needs operator / cheats (permission level 2).
 
 | Command | What it does |
 |---|---|
-| `/maglev` | Shows help |
+| `/maglev` | Opens the **clickable menu**: build, extend, pause, repair, speed presets, autopilot, and the station list with teleport buttons |
 | `/maglev build` | Builds the station + train where you stand (heading **east**, on your **south** side), then lays 8 km of guideway |
 | `/maglev more` | Extends the line another 4 km |
+| `/maglev autopilot` | Gives a schedule that stops at **every** station, there and back |
 | `/maglev stop` | Pauses the guideway builder (`/maglev more` resumes) |
 | `/maglev check` | Stand next to the track: walks the whole line and repairs any missing pieces |
 | `/maglev speed <blocks/s>` | Sets train top speed (e.g. `150`) |
 
 ## 🚀 Quick start
 
-1. Stand on open ground. For the best view, stand somewhere a bit high, like a hill or a pillar.
-2. Run `/maglev build`. You get a **Maglev Autopilot** schedule item.
-3. Right-click the **station block** in the platform floor, type the name **`Maglev West`**, then press **Assemble Train**.
-4. Wait for the line to finish (the chat shows progress). At the far end, rename that station to **`Maglev East`**.
-5. Right-click the **Conductor** villager (in the front cab) with the **Maglev Autopilot**. The train now drives back and forth by itself.
-6. **Sit in a seat** (right-click it) and enjoy the ride. 🎢 If you stand at full autopilot speed, the train leaves you behind.
+1. Stand on open ground, ideally somewhere a bit high, and type **`/maglev`** to open the menu.
+2. Click **[Build here]**. Wait for the station, train and line to build (chat shows progress). Stations are added and named as the line grows.
+3. Right-click the **station block** in the start platform and press **Assemble Train**.
+4. Click **[Get Autopilot]** in the menu, then right-click the **Conductor** villager in the front cab with it.
+5. **Sit in a seat** (right-click it) and enjoy the ride. 🎢 If you stand at full speed, the train leaves you behind.
 
 To drive it yourself instead, right-click the **controls** in either cab and use **W/S**.
 
