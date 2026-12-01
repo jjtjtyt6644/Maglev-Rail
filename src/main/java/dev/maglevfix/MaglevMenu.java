@@ -53,6 +53,7 @@ public final class MaglevMenu {
         if (!j.stations.isEmpty()) {
             m.append(gray("Stations:\n"));
             for (BuilderJob.Station st : j.stations) {
+                if (st.twin) continue;
                 m.append(Component.literal("  - " + st.name + " ").withStyle(st.named ? ChatFormatting.WHITE : ChatFormatting.DARK_GRAY))
                  .append(button("[TP]", "/tp @s " + st.x + " " + (st.y + 1) + " " + st.z, "Teleport to the platform"))
                  .append(st.named ? Component.empty() : gray(" (naming...)"))
@@ -66,13 +67,14 @@ public final class MaglevMenu {
     /** Gives a schedule visiting every station west -> east -> west. */
     public static int autopilot(CommandSourceStack src) {
         BuilderJob j = BuilderJob.of(src.getServer());
-        if (j.stations.size() < 2) {
+        java.util.List<BuilderJob.Station> mains = j.stations.stream().filter(st -> !st.twin).toList();
+        if (mains.size() < 2) {
             src.sendFailure(Component.literal("Need at least 2 stations - build the line first (it adds stations as it goes)."));
             return 0;
         }
         java.util.List<String> order = new java.util.ArrayList<>();
-        for (BuilderJob.Station st : j.stations) order.add(st.name);
-        for (int i = j.stations.size() - 2; i >= 1; i--) order.add(j.stations.get(i).name);
+        for (BuilderJob.Station st : mains) order.add(st.name);
+        for (int i = mains.size() - 2; i >= 1; i--) order.add(mains.get(i).name);
         StringBuilder sb = new StringBuilder("{Entries:[");
         for (int i = 0; i < order.size(); i++) {
             if (i > 0) sb.append(',');
@@ -82,7 +84,7 @@ public final class MaglevMenu {
         sb.append("],Cyclic:1b}");
         src.getServer().getCommands().performPrefixedCommand(src,
                 "give @s create:schedule[create:train_schedule=" + sb + ",minecraft:custom_name='\"Maglev Autopilot\"'] 1");
-        src.sendSuccess(() -> Component.literal("Autopilot covers " + j.stations.size() + " stations. Right-click the Conductor in the front cab with it, then sit down.")
+        src.sendSuccess(() -> Component.literal("Autopilot covers " + mains.size() + " stations. Right-click the Conductor in the front cab with it, then sit down.")
                 .withStyle(ChatFormatting.AQUA), false);
         return 1;
     }

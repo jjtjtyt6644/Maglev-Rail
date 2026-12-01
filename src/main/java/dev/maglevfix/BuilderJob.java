@@ -39,10 +39,25 @@ public final class BuilderJob extends SavedData {
     final java.util.List<Station> stations = new java.util.ArrayList<>();
     private int nextName;
 
+    /**
+     * A station block. Create stations only accept trains coming from ONE direction, so every stop has a pair:
+     * the main block (platform row z+2) and a 'twin' facing the other way (row z+1, 2 blocks west) with the same name.
+     */
     static final class Station {
-        String name; int x, y, z; boolean named;
+        String name; int x, y, z; boolean named, twin, placed = true;
         Station(String name, int x, int y, int z) { this.name = name; this.x = x; this.y = y; this.z = z; }
         BlockPos pos() { return new BlockPos(x, y, z); }
+        static Station twinOf(Station main) {
+            Station t = new Station(main.name, main.x - 2, main.y, main.z - 1);
+            t.twin = true; t.placed = false;
+            return t;
+        }
+    }
+
+    private void addStop(String name, int x, int y, int z) {
+        Station main = new Station(name, x, y, z);
+        stations.add(main);
+        stations.add(Station.twinOf(main));
     }
 
     static BuilderJob of(MinecraftServer s) { return get(s); }
@@ -71,7 +86,7 @@ public final class BuilderJob extends SavedData {
         j.left = 0; j.built = 0; j.hasLine = true; j.nextName = 0;
         j.phase = 1; j.prepTicks = 0;
         j.stations.clear();
-        j.stations.add(new Station("Maglev West", origin.getX() + STATION_X, origin.getY() + STATION_DY, origin.getZ() + STATION_DZ));
+        j.addStop("Maglev West", origin.getX() + STATION_X, origin.getY() + STATION_DY, origin.getZ() + STATION_DZ);
         j.setDirty();
         broadcast(src.getServer(), "Loading the terrain for the station... (a few seconds)", ChatFormatting.GRAY);
     }
@@ -81,7 +96,11 @@ public final class BuilderJob extends SavedData {
         if (!j.hasLine) return false;
         j.left += MORE;
         // the old end station becomes a normal stop; the new end will be the new 'Maglev East'
-        for (Station st : j.stations) if (st.name.equals("Maglev East")) { st.name = j.nextName(); st.named = false; }
+        String renamed = null;
+        for (Station st : j.stations) if (st.name.equals("Maglev East")) {
+            if (renamed == null) renamed = j.nextName();
+            st.name = renamed; st.named = false;
+        }
         j.setDirty();
         broadcast(s, "Extending the line another " + MORE + " blocks...", ChatFormatting.WHITE);
         return true;
@@ -107,10 +126,18 @@ public final class BuilderJob extends SavedData {
         ServerLevel lvl = level(s);
         if (lvl == null) return;
         for (Station st : stations) {
-            if (st.named) continue;
+            if (st.named && st.placed) continue;
             BlockPos p = st.pos();
-            lvl.setChunkForced(p.getX() >> 4, p.getZ() >> 4, true);   // keep it loaded until named
+            lvl.setChunkForced(p.getX() >> 4, p.getZ() >> 4, true);   // keep it loaded until placed + named
             if (!lvl.isLoaded(p)) continue;
+            if (!st.placed) {   // twin: bound to the track 2 blocks west of the main marker, facing the other way
+                CommandSourceStack at = s.createCommandSourceStack().withLevel(lvl).withPosition(Vec3.atLowerCornerOf(p))
+                        .withSuppressedOutput().withPermission(2);
+                s.getCommands().performPrefixedCommand(at, "setblock ~ ~ ~ create:track_station{TargetTrack:[I;0,-1,5],TargetDirection:1b}");
+                st.placed = true; st.named = false;
+                setDirty();
+                continue;
+            }
             var be = lvl.getBlockEntity(p);
             if (be == null) continue;
             try {
@@ -185,7 +212,7 @@ public final class BuilderJob extends SavedData {
             String name = nextName();
             run(s, lvl, "setblock ~ ~1 ~2 create:track_station{TargetTrack:[I;0,-1,4],TargetDirection:0b}");
             run(s, lvl, "setblock ~-4 ~2 ~2 minecraft:oak_sign[rotation=4]{front_text:{messages:['\"\"','\"" + name.toUpperCase() + "\"','\"\"','\"\"']}}");
-            stations.add(new Station(name, x, y + 1, z + 2));
+            addStop(name, x, y + 1, z + 2);
             broadcast(s, "New station: " + name, ChatFormatting.AQUA);
         }
         // release chunks we've passed
@@ -197,9 +224,9 @@ public final class BuilderJob extends SavedData {
         if (left <= 0) {
             left = 0;
             run(s, lvl, "function maglevtrain:finish");
-            stations.add(new Station("Maglev East", x - 20, y + 1, z + 2));
+            addStop("Maglev East", x - 20, y + 1, z + 2);
             release(s);
-            broadcast(s, "Line finished: " + (built + SECTION) + " blocks, " + stations.size() + " stations (named automatically).", ChatFormatting.GREEN);
+            broadcast(s, "Line finished: " + (built + SECTION) + " blocks, " + stations.stream().filter(st -> !st.twin).count() + " stations (named automatically).", ChatFormatting.GREEN);
             s.getPlayerList().broadcastSystemMessage(Component.literal("  ").append(MaglevMenu.button("[Get Autopilot]", "/maglev autopilot", "Schedule that stops at every station")), false);
         }
         setDirty();
@@ -235,7 +262,7 @@ public final class BuilderJob extends SavedData {
         net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
         for (Station st : stations) {
             CompoundTag t = new CompoundTag();
-            t.putString("Name", st.name); t.putInt("X", st.x); t.putInt("Y", st.y); t.putInt("Z", st.z); t.putBoolean("Named", st.named);
+            t.putString("Name", st.name); t.putInt("X", st.x); t.putInt("Y", st.y); t.putInt("Z", st.z); t.putBoolean("Named", st.named); t.putBoolean("Twin", st.twin); t.putBoolean("Placed", st.placed);
             list.add(t);
         }
         tag.put("Stations", list);
@@ -252,7 +279,14 @@ public final class BuilderJob extends SavedData {
             CompoundTag t = (CompoundTag) t0;
             Station st = new Station(t.getString("Name"), t.getInt("X"), t.getInt("Y"), t.getInt("Z"));
             st.named = t.getBoolean("Named");
+            st.twin = t.getBoolean("Twin");
+            st.placed = !t.contains("Placed") || t.getBoolean("Placed");
             j.stations.add(st);
+        }
+        // lines built before 2.2.2 have one-way stations only: give every stop its opposite-direction twin
+        if (j.stations.stream().noneMatch(st -> st.twin)) {
+            for (Station main : new java.util.ArrayList<>(j.stations)) j.stations.add(Station.twinOf(main));
+            j.setDirty();
         }
         return j;
     }
