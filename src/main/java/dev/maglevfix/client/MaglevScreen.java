@@ -53,6 +53,10 @@ public class MaglevScreen extends Screen {
     @Override
     public boolean isPauseScreen() { return false; }
 
+    /** No vanilla blur: super.render() runs it AFTER our window is drawn, which blurred the whole UI. We dim the world ourselves. */
+    @Override
+    public void renderBackground(GuiGraphics g, int mx, int my, float pt) {}
+
     // ------------------------------------------------------------------ helpers
     private void cmd(String c, String msg) {
         if (minecraft == null || minecraft.player == null) return;
