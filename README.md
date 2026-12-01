@@ -44,6 +44,7 @@ Needs operator / cheats (permission level 2).
 | `/maglev build` | Builds the station + train where you stand (heading **east**, on your **south** side), then lays 8 km of guideway |
 | `/maglev more` | Extends the line another 4 km |
 | `/maglev stop` | Stops the guideway builder |
+| `/maglev check` | Stand next to the track: walks the whole line and repairs any missing pieces |
 | `/maglev speed <blocks/s>` | Sets train top speed (e.g. `150`) |
 
 ## 🚀 Quick start
@@ -53,7 +54,7 @@ Needs operator / cheats (permission level 2).
 3. Right-click the **station block** in the platform floor, type the name **`Maglev West`**, then press **Assemble Train**.
 4. Wait for the line to finish (the chat shows progress). At the far end, rename that station to **`Maglev East`**.
 5. Right-click the **Conductor** villager (in the front cab) with the **Maglev Autopilot**. The train now drives back and forth by itself.
-6. Sit in any seat and enjoy the ride. 🎢
+6. **Sit in a seat** (right-click it) and enjoy the ride. 🎢 If you stand at full autopilot speed, the train leaves you behind.
 
 To drive it yourself instead, right-click the **controls** in either cab and use **W/S**.
 
@@ -74,6 +75,7 @@ Create and Alex's Caves are optional dependencies, so the mod won't crash withou
 | `boostCreateTrains` | `true` | Apply the speed values to Create when the server starts |
 | `topSpeed` | `100.0` | Train top speed in blocks/s |
 | `acceleration` | `10.0` | Blocks/s² |
+| `manualSpeed` | `40.0` | Top speed when you drive yourself. Standing players get left behind above ~40 |
 
 ## 🛠 Building from source
 
