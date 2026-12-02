@@ -308,6 +308,14 @@ public class MaglevScreen extends Screen {
         button(g, mx, my, x + 192, y + 6, 18, 18, "-", ACCENT, () -> { savePlanNames(); cmd("maglev plan stations " + Math.max(2, n - 1), null); });
         label(g, String.valueOf(n), x + 216 + (12 - font.width(String.valueOf(n))) / 2, y + 11, TEXT);
         button(g, mx, my, x + 232, y + 6, 18, 18, "+", ACCENT, () -> { savePlanNames(); cmd("maglev plan stations " + Math.min(12, n + 1), null); });
+        // direction: click to cycle facing -> east -> south -> west -> north
+        String dir = plan.has("dir") ? plan.get("dir").getAsString() : "facing";
+        String[] dirs = {"facing", "east", "south", "west", "north"};
+        int di = java.util.Arrays.asList(dirs).indexOf(dir);
+        String next = dirs[(Math.max(0, di) + 1) % dirs.length];
+        String dl = dir.equals("facing") ? "Way I face" : Character.toUpperCase(dir.charAt(0)) + dir.substring(1);
+        int dx = x + 262, dw = Math.max(60, w - 262 - 6);
+        button(g, mx, my, dx, y + 6, dw, 18, "→ " + dl, ACCENT, () -> { savePlanNames(); cmd("maglev plan dir " + next, null); });
         // station names (edit boxes are widgets) + where each one will be
         section(g, "Stations (click a name to change it)", x, y + 36);
         JsonArray at = plan.has("at") ? plan.getAsJsonArray("at") : new JsonArray();
@@ -325,7 +333,7 @@ public class MaglevScreen extends Screen {
         int by = y + 50 + rowsUsed * 22;
         String err = plan.has("error") ? plan.get("error").getAsString() : "";
         if (!err.isEmpty()) label(g, font.plainSubstrByWidth("\u26A0 " + err, w), x, by, WARN);
-        else label(g, "Builds EAST from where you stand, on your south side. 3 platforms per station.", x, by, DIM);
+        else label(g, font.plainSubstrByWidth("Builds " + (plan.has("dir") && !plan.get("dir").getAsString().equals("facing") ? plan.get("dir").getAsString().toUpperCase() : "the way you face") + " from where you stand, on your right. 3 platforms per station.", w), x, by, DIM);
         int bw = (w - 8) / 3;
         button(g, mx, my, x, by + 12, bw, 20, "Save names", ACCENT, () -> { savePlanNames(); notify("Names saved", OK); });
         button(g, mx, my, x + bw + 4, by + 12, bw, 20, "Preview route", ACCENT, () -> { savePlanNames(); cmd("maglev plan preview", "Look around - glowing line!"); onClose(); });
@@ -591,7 +599,7 @@ public class MaglevScreen extends Screen {
         // stations
         for (int i = 0; i < st.size(); i++) {
             JsonObject s = st.get(i).getAsJsonObject();
-            int sx = (int) px.applyAsDouble(s.get("x").getAsDouble());
+            int sx = (int) px.applyAsDouble(s.has("u") ? s.get("u").getAsDouble() : s.get("x").getAsDouble());
             rr(g, sx - 4, ly - 4, 9, 9, 4, 0xFFE6E8EE);
             rr(g, sx - 2, ly - 2, 5, 5, 2, 0xFF0B3A66);
             String n = s.get("name").getAsString();
@@ -623,7 +631,7 @@ public class MaglevScreen extends Screen {
             JsonObject t = e.getAsJsonObject();
             double v = t.get("v").getAsDouble(), dir = t.get("dir").getAsDouble();
             String line = "Train " + (i + 1) + ":  " + (v < 1 ? "stopped" : (dir > 0 ? "eastbound" : "westbound") + "  " + Math.round(v * 3.6) + " km/h")
-                    + "  \u00B7  " + String.format("%.1f km", (t.get("x").getAsDouble() - west) / 1000) + " from Maglev West";
+                    + "  \u00B7  " + String.format("%.1f km", (t.get("x").getAsDouble() - west) / 1000) + " from " + (st.isEmpty() ? "the start" : st.get(0).getAsJsonObject().get("name").getAsString());
             label(g, line, x, ly2 + 14 + i * 11, TEXT);
             i++;
         }

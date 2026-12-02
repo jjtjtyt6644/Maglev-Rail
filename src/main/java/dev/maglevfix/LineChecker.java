@@ -8,11 +8,10 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /**
- * /maglev check: walks a maglev line (east-west Create track) from where you stand to both ends,
+ * /maglev check: walks a maglev line (any direction) from where you stand to both ends,
  * a few hundred blocks per tick, and rebuilds any piece where the track is missing.
  */
 public final class LineChecker {
@@ -23,15 +22,22 @@ public final class LineChecker {
     private final CommandSourceStack src;
     private final ServerLevel level;
     private final Block track;
-    private final int y, z, startX;
-    private int dir = 1, x, missing, gapStart = Integer.MIN_VALUE, repaired, east, west;
+    private final BuilderJob job;
+    private final Frame f;
+    private final int y, v, startU;   // y relative to the line, v = which track we walk
+    private int dir = 1, u, missing, gapStart = Integer.MIN_VALUE, repaired, ahead, behind;
 
-    private LineChecker(CommandSourceStack src, ServerLevel level, Block track, BlockPos start) {
-        this.src = src; this.level = level; this.track = track;
-        this.y = start.getY(); this.z = start.getZ(); this.startX = start.getX(); this.x = startX;
+    private LineChecker(CommandSourceStack src, ServerLevel level, Block track, BuilderJob job, BlockPos start) {
+        this.src = src; this.level = level; this.track = track; this.job = job; this.f = job.frame();
+        this.y = start.getY() - f.oy();
+        this.v = (int) Math.floor(f.v(start.getX() + 0.5, start.getZ() + 0.5));
+        this.startU = (int) Math.floor(f.u(start.getX() + 0.5, start.getZ() + 0.5));
+        this.u = startU;
     }
 
     public static int start(CommandSourceStack src) {
+        BuilderJob job = BuilderJob.of(src.getServer());
+        if (!job.hasLine()) { src.sendFailure(Component.literal("There is no maglev line to check yet.")); return 0; }
         Block track = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath("create", "track"));
         ServerLevel level = src.getLevel();
         BlockPos at = BlockPos.containing(src.getPosition());
@@ -44,8 +50,9 @@ public final class LineChecker {
             return 0;
         }
         if (active != null) { src.sendFailure(Component.literal("Already checking a line - wait for it to finish.")); return 0; }
-        active = new LineChecker(src, level, track, found);
-        src.sendSuccess(() -> Component.literal("Checking the maglev line from " + active.x + " " + active.y + " " + active.z + "...")
+        active = new LineChecker(src, level, track, job, found);
+        BlockPos f0 = found;
+        src.sendSuccess(() -> Component.literal("Checking the maglev line from " + f0.getX() + " " + f0.getY() + " " + f0.getZ() + "...")
                 .withStyle(ChatFormatting.AQUA), false);
         return 1;
     }
@@ -56,49 +63,45 @@ public final class LineChecker {
 
     /** @return true when done */
     private boolean step() {
-        BuilderJob.sweep(src.getServer(), level, Math.min(x, x + dir * PER_TICK), Math.max(x, x + dir * PER_TICK), y, z - 6);
+        job.sweepU(src.getServer(), level, Math.min(u, u + dir * PER_TICK), Math.max(u, u + dir * PER_TICK));
         for (int i = 0; i < PER_TICK; i++) {
-            BlockPos p = new BlockPos(x, y, z);
+            BlockPos p = f.at(u, y, v);
             level.getChunk(p);   // load/generate if needed
             if (level.getBlockState(p).is(track)) {
                 if (gapStart != Integer.MIN_VALUE) {   // a hole between two pieces of track: rebuild it
-                    repair(dir > 0 ? gapStart : x + 1, dir > 0 ? x - 1 : gapStart);
+                    repair(dir > 0 ? gapStart : u + 1, dir > 0 ? u - 1 : gapStart);
                     gapStart = Integer.MIN_VALUE;
                 }
                 missing = 0;
             } else {
-                if (gapStart == Integer.MIN_VALUE) gapStart = x;
+                if (gapStart == Integer.MIN_VALUE) gapStart = u;
                 if (++missing >= END_GAP) {            // reached the end of the line in this direction
-                    int end = x - dir * END_GAP;
-                    if (dir > 0) { east = end; dir = -1; x = startX; missing = 0; gapStart = Integer.MIN_VALUE; continue; }
-                    west = end;
+                    int end = u - dir * END_GAP;
+                    if (dir > 0) { ahead = end; dir = -1; u = startU; missing = 0; gapStart = Integer.MIN_VALUE; continue; }
+                    behind = end;
                     finish();
                     return true;
                 }
             }
-            x += dir;
+            u += dir;
         }
         return false;
     }
 
     private void repair(int from, int to) {
-        // re-run the guideway piece builder at the hole; it is relative to the line (track sits at z+6)
-        for (int sx = from; sx <= to; sx += 32) {
-            for (int cx = sx - 2; cx <= sx + 34; cx += 16) level.getChunk(new BlockPos(cx, y, z));
-            CommandSourceStack at = src.getServer().createCommandSourceStack().withLevel(level)
-                    .withPosition(new Vec3(sx, y, z - 6)).withSuppressedOutput().withPermission(2);
-            src.getServer().getCommands().performPrefixedCommand(at, "function maglevtrain:segment");
+        // re-run the guideway piece builder at the hole, in the line's own direction
+        for (int su = from; su <= to; su += 32) {
+            f.chunks(su - 2, su + 34, -2, BuilderJob.DZ * BuilderJob.TRACKS + 4, (cx, cz) -> level.getChunk(cx, cz));
+            Placer.run(src.getServer(), level, f, "segment", su, 0, 0);
         }
         repaired++;
     }
 
     private void finish() {
-        int len = east - west + 1;
+        int len = ahead - behind + 1;
         String msg = repaired == 0
-                ? "Line OK: " + len + " blocks of unbroken track (x " + west + " to " + east + "), loose items cleared."
-                : "Fixed " + repaired + " broken piece" + (repaired == 1 ? "" : "s") + ". Line is now " + len + " blocks (x " + west + " to " + east + ").";
+                ? "Line OK: " + len + " blocks of unbroken track, loose items cleared."
+                : "Fixed " + repaired + " broken piece" + (repaired == 1 ? "" : "s") + ". Line is now " + len + " blocks of track.";
         src.sendSuccess(() -> Component.literal(msg).withStyle(repaired == 0 ? ChatFormatting.GREEN : ChatFormatting.GOLD), false);
-        src.sendSuccess(() -> Component.literal("Autopilot needs both stations named exactly 'Maglev West' and 'Maglev East' (capital M and W/E).")
-                .withStyle(ChatFormatting.GRAY), false);
     }
 }

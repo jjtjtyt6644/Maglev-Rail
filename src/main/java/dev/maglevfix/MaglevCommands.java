@@ -115,7 +115,9 @@ public final class MaglevCommands {
                 .then(Commands.literal("build").requires(OP).executes(c -> {
                     String err = BuilderJob.planError(c.getSource().getServer());
                     if (err != null) { c.getSource().sendFailure(Component.literal(err)); return 0; }
-                    BuilderJob.start(c.getSource(), net.minecraft.core.BlockPos.containing(c.getSource().getPosition()));
+                    int pd = BuilderJob.of(c.getSource().getServer()).planDir;
+                    int dir = pd >= 0 ? pd : c.getSource().getEntity() != null ? Frame.fromDirection(c.getSource().getEntity().getDirection()) : 0;
+                    BuilderJob.start(c.getSource(), net.minecraft.core.BlockPos.containing(c.getSource().getPosition()), dir);
                     return 1;
                 }))
                 .then(Commands.literal("more").requires(OP).executes(c -> {

@@ -14,16 +14,17 @@ public final class MaglevAccess {
         BuilderJob j = BuilderJob.of(s);
         List<BuilderJob.Station> m0 = j.mains(0);
         int idx = -1;
+        double bu = j.frame().u(pos.getX() + 0.5, pos.getZ() + 0.5), bv = j.frame().v(pos.getX() + 0.5, pos.getZ() + 0.5);
         for (int i = 0; i < m0.size(); i++)
-            if (idx < 0 || Math.abs(m0.get(i).x - pos.getX()) < Math.abs(m0.get(idx).x - pos.getX())) idx = i;
-        if (idx < 0 || Math.abs(m0.get(idx).x - pos.getX()) > 300) return new BoardData.Result("", List.of());
+            if (idx < 0 || Math.abs(j.su(m0.get(i)) - bu) < Math.abs(j.su(m0.get(idx)) - bu)) idx = i;
+        if (idx < 0 || Math.abs(j.su(m0.get(idx)) - bu) > 300) return new BoardData.Result("", List.of());
         BuilderJob.Station near = m0.get(idx);
         List<Integer> tracks = new ArrayList<>();
         if (big) for (int k = 0; k < BuilderJob.TRACKS; k++) tracks.add(k);
         else {   // a platform board shows its own platform: the track whose station row is closest
             int best = 0;
             for (int k = 0; k < BuilderJob.TRACKS; k++)
-                if (j.mains(k).size() > idx && Math.abs(j.mains(k).get(idx).z - pos.getZ()) < Math.abs(j.mains(best).get(idx).z - pos.getZ())) best = k;
+                if (j.mains(k).size() > idx && Math.abs(j.sv(j.mains(k).get(idx)) - bv) < Math.abs(j.sv(j.mains(best).get(idx)) - bv)) best = k;
             tracks.add(best);
         }
         List<double[]> order = new ArrayList<>();   // [eta, row index]
@@ -41,9 +42,9 @@ public final class MaglevAccess {
                 try { n = Announcer.nextTrain(s, k, near.name); } catch (Throwable ignored) { }
                 if (n == null) row = kind + "\t-\t" + (k + 1) + "\tno service";
                 else {
-                    int towardsX = near.x;
-                    for (BuilderJob.Station st : mk) if (st.name.equals(n.towards())) towardsX = st.x;
-                    String dest = towardsX >= near.x ? mk.get(mk.size() - 1).name : mk.get(0).name;
+                    int towardsU = j.su(near);
+                    for (BuilderJob.Station st : mk) if (st.name.equals(n.towards())) towardsU = j.su(st);
+                    String dest = towardsU >= j.su(near) ? mk.get(mk.size() - 1).name : mk.get(0).name;
                     if (dest.equals(near.name)) dest = n.towards();
                     String due;
                     if (n.present()) { due = n.departIn() >= 0 ? "boarding " + n.departIn() + "s" : "boarding"; eta = 0; }

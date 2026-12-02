@@ -89,6 +89,7 @@ public final class MaglevData {
             e.addProperty("i", i++);
             e.addProperty("name", s0.name);
             e.addProperty("x", s0.x); e.addProperty("y", s0.y); e.addProperty("z", s0.z);
+            e.addProperty("u", j.su(s0));
             e.addProperty("named", s0.named);
             String eta = "-";
             try {
@@ -108,6 +109,7 @@ public final class MaglevData {
         j.fixPlan();
         plan.addProperty("km", j.planKm);
         plan.addProperty("stations", j.planStations);
+        plan.addProperty("dir", j.planDir < 0 ? "facing" : Frame.NAMES[j.planDir]);
         JsonArray names = new JsonArray();
         for (String n : j.planNames) names.add(n);
         plan.add("names", names);
@@ -130,7 +132,7 @@ public final class MaglevData {
         // route map: line extent, stations, trains
         JsonObject map = new JsonObject();
         if (j.hasLine()) {
-            int west = j.stations.isEmpty() ? 0 : j.stations.get(0).x - BuilderJob.STATION_X_OFFSET;
+            int west = 0;   // map positions are along the line (u)
             map.addProperty("west", west);
             map.addProperty("east", west + j.built() + BuilderJob.SECTION);
             JsonArray ts = new JsonArray();

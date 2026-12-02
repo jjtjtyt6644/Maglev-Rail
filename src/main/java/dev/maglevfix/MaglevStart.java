@@ -28,19 +28,41 @@ public final class MaglevStart {
     private static final String P = "com.simibubi.create.";
 
     /** Assemble + start the train on every platform. Platform 3's local leaves half a trip later. */
+    /** a Start that hit a station still loading in: try again a few seconds later (a few times) */
+    private static CommandSourceStack retrySrc;
+    private static int retryAt = -1, retries;
+    static boolean notReady;
+
+    static void tickRetry(net.minecraft.server.MinecraftServer s) {
+        if (retrySrc == null || s.getTickCount() < retryAt) return;
+        CommandSourceStack src = retrySrc;
+        retrySrc = null;
+        run(src);
+    }
+
     public static int run(CommandSourceStack src) {
         BuilderJob j = BuilderJob.of(src.getServer());
+        notReady = false;
         if (j.mains(0).isEmpty()) { src.sendFailure(Component.literal("No maglev line yet - use /maglev build first.")); return 0; }
         int ok = 0;
-        for (int k = 0; k < BuilderJob.TRACKS; k++) ok += startTrack(src, j, k, k != 2);
+        boolean first = retries == 0;
+        for (int k = 0; k < BuilderJob.TRACKS; k++) ok += startTrack(src, j, k, true);
+        if (notReady && retries < 5) {   // stations bind to the track a moment after their chunk loads
+            retries++;
+            retrySrc = src;
+            retryAt = src.getServer().getTickCount() + 60;
+            if (first) src.sendSuccess(() -> Component.literal("Loading the stations - starting the trains in a few seconds...").withStyle(ChatFormatting.GRAY), false);
+            return 1;
+        }
+        retries = 0;
         if (ok == 0) return 0;
         java.util.List<BuilderJob.Station> m = j.mains(0);
         double v = Math.max(5, MaglevConfig.TOP_SPEED.get());
-        int half = (int) ((m.get(m.size() - 1).x - m.get(0).x) / v + (m.size() - 1) * MaglevConfig.STATION_WAIT.get());
-        if (BuilderJob.TRACKS > 2) BuilderJob.staggerStart(src.getServer(), 2, Math.max(10, half));
+        int half = (int) (Math.abs(j.su(m.get(m.size() - 1)) - j.su(m.get(0))) / v + (m.size() - 1) * MaglevConfig.STATION_WAIT.get());
+        BuilderJob.setAutopilot(src.getServer(), true);
         int n = ok;
         src.sendSuccess(() -> Component.literal(n + " train" + (n == 1 ? "" : "s") + " running! Platform 1 local, platform 2 express"
-                + (BuilderJob.TRACKS > 2 ? ", platform 3 local leaves in " + Math.max(10, half) + " s." : ".")).withStyle(ChatFormatting.GREEN), true);
+                + (BuilderJob.TRACKS > 2 ? ", platform 3 local runs the opposite way (from the far end)." : ".")).withStyle(ChatFormatting.GREEN), true);
         return 1;
     }
 
@@ -52,7 +74,7 @@ public final class MaglevStart {
         ServerLevel lvl = src.getServer().overworld();
         BlockPos p = west.pos();
         // the train's carriages must load in once so Create registers the conductors - keep the station loaded a bit
-        BuilderJob.keepLoaded(src.getServer(), lvl, p.getX() - 120, p.getX() + 140, p.getZ() - 2, 200);
+        BuilderJob.keepLoadedAround(src.getServer(), lvl, west, 120, 140, 200);
         lvl.getChunk(p);
         BlockEntity be = lvl.getBlockEntity(p);
         try {
@@ -67,7 +89,7 @@ public final class MaglevStart {
                 return 0;
             }
             Object station = virt(sbe, "getStation", gs).invoke(be);
-            if (station == null) { src.sendFailure(Component.literal("Platform " + (track + 1) + ": the station isn't ready yet - wait a few seconds and try again.")); return 0; }
+            if (station == null) { notReady = true; if (retries >= 5) src.sendFailure(Component.literal("Platform " + (track + 1) + ": the station isn't ready yet - wait a few seconds and try again.")); return 0; }
             MethodHandle presentTrain = virt(gs, "getPresentTrain", train);
             Object t = presentTrain.invoke(station);
             if (t == null) t = refreshRunningTrains(src, station, train, gs, lvl, j, track);
@@ -403,6 +425,7 @@ public final class MaglevStart {
                 virt(runtimeCls, "setSchedule", void.class, scheduleCls, boolean.class).invoke(runtime, schedule, false);
                 n++;
             }
+            BuilderJob.setAutopilot(src.getServer(), false);
             int count = n;
             src.sendSuccess(() -> Component.literal(count + " train" + (count == 1 ? "" : "s") + " returning to the first station. Press Start when you want them running again.")
                     .withStyle(ChatFormatting.AQUA), true);
@@ -412,6 +435,46 @@ public final class MaglevStart {
             return 0;
         }
     }
+
+    /**
+     * Autopilot watchdog (every 5 s while the autopilot is on): a train that lost its schedule gets it back, and a
+     * train Create thinks has no driver gets its conductors back (our trains always have one at each end).
+     */
+    static void watchdog(net.minecraft.server.MinecraftServer s, BuilderJob j) {
+        try {
+            Class<?> train = Class.forName(P + "content.trains.entity.Train");
+            Class<?> runtimeCls = Class.forName(P + "content.trains.schedule.ScheduleRuntime");
+            Class<?> scheduleCls = Class.forName(P + "content.trains.schedule.Schedule");
+            Class<?> carriageCls = Class.forName(P + "content.trains.entity.Carriage");
+            Class<?> couple = Class.forName("net.createmod.catnip.data.Couple");
+            MethodHandles.Lookup pub = MethodHandles.publicLookup();
+            CommandSourceStack quiet = s.createCommandSourceStack().withSuppressedOutput().withPermission(2);
+            for (Object[] tk : lineTrains(s)) {
+                Object t = tk[0];
+                int k = (int) tk[1];
+                Object runtime = pub.findGetter(train, "runtime", runtimeCls).invoke(t);
+                if (pub.findGetter(runtimeCls, "paused", boolean.class).invoke(runtime) instanceof Boolean pz && pz) continue;   // someone is driving / stopped on purpose
+                if (virt(runtimeCls, "getSchedule", scheduleCls).invoke(runtime) == null) {
+                    LOG.info("[Maglev] watchdog: platform {} train lost its autopilot - restoring it", k + 1);
+                    startTrack(quiet, j, k, true);
+                    continue;
+                }
+                boolean fwd = (boolean) virt(train, "hasForwardConductor", boolean.class).invoke(t);
+                boolean bwd = (boolean) virt(train, "hasBackwardConductor", boolean.class).invoke(t);
+                if (!fwd && !bwd) {
+                    java.util.List<?> cars = (java.util.List<?>) pub.findGetter(train, "carriages", java.util.List.class).invoke(t);
+                    if (cars.isEmpty()) continue;
+                    Object both = pub.findStatic(couple, "create", MethodType.methodType(couple, Object.class, Object.class)).invoke((Object) true, (Object) true);
+                    pub.findSetter(carriageCls, "presentConductors", couple).invoke(cars.get(0), both);
+                    LOG.info("[Maglev] watchdog: platform {} train reported 'driver missing' - conductors restored", k + 1);
+                }
+            }
+        } catch (Throwable ex) {
+            LOG.warn("[Maglev] watchdog skipped: {}", ex.toString());
+        }
+    }
+
+    private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
 
     /** Safety: stop (pause) or resume every autopilot on this line. */
     public static int halt(CommandSourceStack src, boolean stop) {
@@ -427,6 +490,7 @@ public final class MaglevStart {
                 if (stop) virt(nav, "cancelNavigation", void.class).invoke(pub.findGetter(train, "navigation", nav).invoke(tk[0]));
                 n++;
             }
+            BuilderJob.setAutopilot(src.getServer(), !stop);
             int count = n;
             src.sendSuccess(() -> Component.literal(stop ? "Stopped " + count + " train(s). Resume to continue." : "Resumed " + count + " train(s).")
                     .withStyle(stop ? ChatFormatting.YELLOW : ChatFormatting.GREEN), true);

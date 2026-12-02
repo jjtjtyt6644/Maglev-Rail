@@ -84,7 +84,9 @@ public class PhoneScreen extends Screen {
         g.drawString(font, "Maglev Journeys", sx, top + 14, ACCENT, false);
         String where = d.has("where") ? d.get("where").getAsString() : "";
         rr(g, sx, top + 26, sw, 26, 6, CARD);
-        g.drawString(font, "YOU ARE", sx + 6, top + 29, DIM, false);
+        boolean onTrain = d.has("onTrain") && d.get("onTrain").getAsBoolean();
+        String cap = onTrain ? "YOUR TRAIN" + (d.has("now") && !d.get("now").getAsString().isEmpty() ? "  ·  " + d.get("now").getAsString().toUpperCase() : "") : "YOU ARE";
+        Fit.text(g, font, cap, sx + 6, top + 29, sw - 12, onTrain ? ACCENT : DIM);
         Fit.text(g, font, where, sx + 6, top + 39, sw - 12, TEXT);
         // tabs
         String[] tabs = {"Departures", "Plan trip"};

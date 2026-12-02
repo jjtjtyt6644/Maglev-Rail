@@ -35,7 +35,15 @@ public final class BuilderJob extends SavedData {
     public static final String[] KIND = {"Local", "Express", "Local"};
 
     private String dim = Level.OVERWORLD.location().toString();
+    /** x = how far the builder head is ALONG the line (u, from the origin); y = origin height */
     private int x, y, z, left, built;
+    /** build direction: 0 east, 1 south, 2 west, 3 north */
+    int dir;
+
+    Frame frame() { return new Frame(ox, oy, oz, dir); }
+    /** a station's position along the line (u) and sideways (v), in line coordinates */
+    int su(Station st) { return (int) Math.floor(frame().u(st.x + 0.5, st.z + 0.5)); }
+    int sv(Station st) { return (int) Math.floor(frame().v(st.x + 0.5, st.z + 0.5)); }
     /** 1 = waiting for the start section's terrain to load before placing station + train */
     private int phase, prepTicks, ox, oy, oz;
     private int sweepStartIn;
@@ -44,7 +52,11 @@ public final class BuilderJob extends SavedData {
     final java.util.Map<Integer, java.util.Set<String>> skips = new java.util.HashMap<>();
     /** removing the line: x of the next piece to clear, and where the line ends (-1 = not removing) */
     private int clearX, clearEnd;
-    private boolean clearing;   // (x can be negative, so it can't double as the on/off flag)
+    private boolean clearing;
+    /** the autopilot is switched on for this line (Start) - the watchdog keeps it that way */
+    private boolean autopilot;
+    public static void setAutopilot(MinecraftServer s, boolean on) { BuilderJob j = get(s); j.autopilot = on; j.setDirty(); }
+    boolean autopilotOn() { return autopilot && hasLine && !clearing; }   // (x can be negative, so it can't double as the on/off flag)
 
     /** Does platform 'track' stop at station number idx (0 = west end)? Ends always stop. */
     boolean stopsAt(int track, int idx) {
@@ -86,8 +98,8 @@ public final class BuilderJob extends SavedData {
         j.left = 0; j.phase = 0; j.staggerTrack = -1;
         j.release(s);
         j.clearing = true;
-        j.clearX = j.ox - 8;
-        j.clearEnd = j.ox + SECTION + j.built + 16;
+        j.clearX = -8;
+        j.clearEnd = SECTION + j.built + 16;
         j.setDirty();
         broadcast(s, "Removing the line... (" + String.format("%.1f", (j.clearEnd - j.clearX) / 1000.0) + " km)", ChatFormatting.YELLOW);
         return null;
@@ -96,12 +108,9 @@ public final class BuilderJob extends SavedData {
     private void clearStep(MinecraftServer s) {
         ServerLevel lvl = level(s);
         if (lvl == null) { clearing = false; return; }
-        for (int cx = (clearX - 1) >> 4; cx <= (clearX + SEG) >> 4; cx++)
-            for (int cz = (oz - 2) >> 4; cz <= (oz + Z_SPAN) >> 4; cz++) lvl.getChunk(cx, cz);
-        CommandSourceStack at = s.createCommandSourceStack().withLevel(lvl).withPosition(new Vec3(clearX, oy, oz))
-                .withSuppressedOutput().withPermission(2);
-        s.getCommands().performPrefixedCommand(at, "function maglevtrain:clear");
-        sweep(s, lvl, clearX, clearX + SEG, oy, oz);
+        frame().chunks(clearX - 1, clearX + SEG, -2, Z_SPAN, (cx, cz) -> lvl.getChunk(cx, cz));
+        Placer.run(s, lvl, frame(), "clear", clearX, 0, 0);
+        sweepU(s, lvl, clearX, clearX + SEG);
         clearX += SEG;
         if (clearX > clearEnd) {
             clearing = false;
@@ -119,6 +128,8 @@ public final class BuilderJob extends SavedData {
     private int nextName;
     // ---- the plan (set in the Plan tab before building) ----
     int planKm = 8, planStations = 5;
+    /** build direction for the next line: 0-3 (east, south, west, north), -1 = the way the player faces */
+    int planDir = -1;
     final java.util.List<String> planNames = new java.util.ArrayList<>(java.util.List.of(
             "Maglev West", "Azure Junction", "Scarlet Pass", "Lodestone", "Maglev East"));
     /** for the line being built: total length after the start section, spacing of stops, end station name */
@@ -166,13 +177,15 @@ public final class BuilderJob extends SavedData {
         j.staggerAt = s.getTickCount() + seconds * 20;
     }
 
-    public static void keepLoaded(MinecraftServer s, ServerLevel lvl, int x0, int x1, int z, int ticks) {
+    /** Keep the line loaded from 'before' blocks behind to 'after' blocks past this station, for 'ticks' ticks. */
+    public static void keepLoadedAround(MinecraftServer s, ServerLevel lvl, Station st, int before, int after, int ticks) {
         BuilderJob j = get(s);
-        for (int cx = x0 >> 4; cx <= x1 >> 4; cx++)
-            for (int cz = (z - 1) >> 4; cz <= (z + Z_SPAN) >> 4; cz++) {
-                lvl.setChunkForced(cx, cz, true);
-                j.tempForced.merge(net.minecraft.world.level.ChunkPos.asLong(cx, cz), s.getTickCount() + ticks, Math::max);
-            }
+        int u = j.su(st);
+        j.frame().chunks(u - before, u + after, -1, Z_SPAN, (cx, cz) -> {
+            lvl.setChunkForced(cx, cz, true);
+            lvl.getChunk(cx, cz);   // load it NOW - assembling reads the train's blocks this very tick
+            j.tempForced.merge(net.minecraft.world.level.ChunkPos.asLong(cx, cz), s.getTickCount() + ticks, Math::max);
+        });
     }
     public static void markScheduleDirty(MinecraftServer s) { get(s).scheduleDirty = true; }
 
@@ -194,13 +207,17 @@ public final class BuilderJob extends SavedData {
         }
     }
 
-    /** a stop = one station (+ opposite-direction twin) on every platform/track */
-    private void addStop(String name, int x, int y, int z) {
+    /** a stop = one station (+ opposite-direction twin) on every platform/track; u/dy/dv in line coordinates */
+    private void addStop(String name, int u, int dy, int dv) {
+        Frame f = frame();
         for (int k = 0; k < TRACKS; k++) {
-            Station main = new Station(name, x, y, z + DZ * k);
+            BlockPos m = f.at(u, dy, dv + DZ * k), tw = f.at(u - 2, dy, dv + DZ * k - 1);
+            Station main = new Station(name, m.getX(), m.getY(), m.getZ());
             main.track = k;
+            Station twin = new Station(name, tw.getX(), tw.getY(), tw.getZ());
+            twin.track = k; twin.twin = true; twin.placed = false;
             stations.add(main);
-            stations.add(Station.twinOf(main));
+            stations.add(twin);
         }
     }
 
@@ -226,11 +243,12 @@ public final class BuilderJob extends SavedData {
         for (Station st : mains) if (st.name.equalsIgnoreCase(newName)) return "There's already a station called " + newName + ".";
         Station main = mains.get(index - 1);
         String old = main.name;
-        for (Station st : j.stations) if (st.name.equals(old) && Math.abs(st.x - main.x) <= 4) { st.name = newName; st.named = false; }
+        int mu = j.su(main), mv = j.sv(main);
+        for (Station st : j.stations) if (st.name.equals(old) && Math.abs(j.su(st) - mu) <= 4) { st.name = newName; st.named = false; }
         ServerLevel lvl = j.level(s);
         if (lvl != null) {   // rewrite the platform sign(s) near the station
-            for (int dx = -40; dx <= 40; dx++) {
-                BlockPos sp = new BlockPos(main.x + dx, main.y + 1, main.z);
+            for (int du = -40; du <= 40; du++) {
+                BlockPos sp = j.frame().at(mu + du, main.y - j.oy + 1, mv);
                 lvl.getChunk(sp);
                 if (lvl.getBlockState(sp).getBlock() instanceof net.minecraft.world.level.block.SignBlock) {
                     CommandSourceStack at = s.createCommandSourceStack().withLevel(lvl).withSuppressedOutput().withPermission(2);
@@ -257,14 +275,19 @@ public final class BuilderJob extends SavedData {
     }
 
     /** Start a fresh line whose station section begins at the given aligned position. */
-    public static void start(CommandSourceStack src, BlockPos origin) {
+    public static void start(CommandSourceStack src, BlockPos origin, int direction) {
         BuilderJob j = get(src.getServer());
+        if (j.clearing) {   // building now would stop the removal half-way and leave the old track behind
+            src.sendFailure(Component.literal("Still removing the old line - wait until it says it's gone, then build again."));
+            return;
+        }
         j.release(src.getServer());
         j.dim = src.getLevel().dimension().location().toString();
         j.ox = origin.getX(); j.oy = origin.getY(); j.oz = origin.getZ();
-        j.x = j.ox + SECTION; j.y = j.oy; j.z = j.oz;
+        j.dir = direction;
+        j.x = SECTION; j.y = j.oy; j.z = j.oz;
         j.left = 0; j.built = 0; j.hasLine = true; j.nextName = 0;
-        j.skips.clear(); j.clearing = false;   // a new line starts with the default stop patterns
+        j.skips.clear(); j.clearing = false; j.autopilot = false;   // a new line starts with the default stop patterns
         j.fixPlan();
         int[] geo = j.planGeometry();
         if (geo == null) geo = new int[]{TOTAL, 2048};
@@ -272,7 +295,7 @@ public final class BuilderJob extends SavedData {
         j.endName = j.planNames.get(j.planNames.size() - 1);
         j.phase = 1; j.prepTicks = 0;
         j.stations.clear();
-        j.addStop(j.planNames.get(0), origin.getX() + STATION_X, origin.getY() + STATION_DY, origin.getZ() + STATION_DZ);
+        j.addStop(j.planNames.get(0), STATION_X, STATION_DY, STATION_DZ);
         j.setDirty();
         broadcast(src.getServer(), "Loading the terrain for the station... (a few seconds)", ChatFormatting.GRAY);
     }
@@ -304,7 +327,7 @@ public final class BuilderJob extends SavedData {
         BuilderJob j = get(s);
         if (j.sweepStartIn > 0 && --j.sweepStartIn % 2 == 0) {
             ServerLevel l = j.level(s);
-            if (l != null) sweep(s, l, j.ox - 4, j.ox + SECTION, j.oy, j.oz);
+            if (l != null) j.sweepU(s, l, -4, SECTION);
         }
         if (!j.tempForced.isEmpty() && s.getTickCount() % 20 == 0) {
             ServerLevel l = j.level(s);
@@ -321,6 +344,8 @@ public final class BuilderJob extends SavedData {
             if (ok > 0) broadcast(s, "The platform " + (k + 1) + " train is now leaving " + (j.mains(k).isEmpty() ? "the first station" : j.mains(k).get(0).name) + ".", ChatFormatting.GRAY);
         }
         if (j.clearing) { j.clearStep(s); return; }
+        MaglevStart.tickRetry(s);
+        if (s.getTickCount() % 100 == 0 && j.autopilotOn()) MaglevStart.watchdog(s, j);
         if (j.phase == 1) j.prepare(s);
         else if (j.left > 0) j.step(s);
         if (s.getTickCount() % 20 == 0) {
@@ -343,9 +368,8 @@ public final class BuilderJob extends SavedData {
             lvl.setChunkForced(p.getX() >> 4, p.getZ() >> 4, true);   // keep it loaded until placed + named
             if (!lvl.isLoaded(p)) continue;
             if (!st.placed) {   // twin: bound to the track 2 blocks west of the main marker, facing the other way
-                CommandSourceStack at = s.createCommandSourceStack().withLevel(lvl).withPosition(Vec3.atLowerCornerOf(p))
-                        .withSuppressedOutput().withPermission(2);
-                s.getCommands().performPrefixedCommand(at, "setblock ~ ~ ~ create:track_station{TargetTrack:[I;0,-1,5],TargetDirection:1b}");
+                Placer.runLines(s, lvl, frame(), java.util.List.of("setblock ~0 ~0 ~0 create:track_station{TargetTrack:[I;0,-1,5],TargetDirection:1b}"),
+                        su(st), st.y - oy, sv(st));
                 st.placed = true; st.named = false;
                 setDirty();
                 continue;
@@ -372,39 +396,32 @@ public final class BuilderJob extends SavedData {
     private void prepare(MinecraftServer s) {
         ServerLevel lvl = level(s);
         if (lvl == null) { phase = 0; return; }
-        boolean all = true;
-        for (int cx = (ox - 4) >> 4; cx <= (ox + SECTION + 2) >> 4; cx++)
-            for (int cz = (oz - 1) >> 4; cz <= (oz + Z_SPAN) >> 4; cz++) {
-                lvl.setChunkForced(cx, cz, true);
-                if (!lvl.hasChunk(cx, cz)) all = false;
-            }
+        boolean[] all = {true};
+        Frame f = frame();
+        f.chunks(-4, SECTION + 2, -1, Z_SPAN, (cx, cz) -> {
+            lvl.setChunkForced(cx, cz, true);
+            if (!lvl.hasChunk(cx, cz)) all[0] = false;
+        });
         prepTicks += INTERVAL;
-        if (!all && prepTicks < 600) return;                 // give background loading up to 30 s
-        for (int cx = (ox - 4) >> 4; cx <= (ox + SECTION + 2) >> 4; cx++)
-            for (int cz = (oz - 1) >> 4; cz <= (oz + Z_SPAN) >> 4; cz++)
-                lvl.getChunk(cx, cz);                          // anything still missing: load it now
-        CommandSourceStack at = s.createCommandSourceStack().withLevel(lvl).withPosition(new Vec3(ox, oy, oz))
-                .withSuppressedOutput().withPermission(2);
-        s.getCommands().performPrefixedCommand(at, "kill @e[type=minecraft:marker,tag=maglev_head]");
-        s.getCommands().performPrefixedCommand(at, "function maglevtrain:place");
+        if (!all[0] && prepTicks < 600) return;                 // give background loading up to 30 s
+        f.chunks(-4, SECTION + 2, -1, Z_SPAN, (cx, cz) -> lvl.getChunk(cx, cz));   // anything still missing: load it now
+        Placer.run(s, lvl, f, "place", 0, 0, 0);
         String base = MaglevConfig.COLOUR.get();
         for (int k = 0; k < TRACKS; k++)   // the express gets its own colour so you can tell it apart
-            paint(s, at, k == 1 ? (base.equals("scarlet") ? "emerald" : "scarlet") : base, DZ * k);
-        for (int cx = (ox - 4) >> 4; cx < (ox + SECTION - SEG) >> 4; cx++)   // keep only the far end (builder start) forced
-            for (int cz = (oz - 1) >> 4; cz <= (oz + Z_SPAN) >> 4; cz++)
-                lvl.setChunkForced(cx, cz, false);
-        sweep(s, lvl, ox - 4, ox + SECTION, oy, oz);
+            paint(s, lvl, f, k == 1 ? (base.equals("scarlet") ? "emerald" : "scarlet") : base, DZ * k);
+        f.chunks(-4, SECTION - SEG - 1, -1, Z_SPAN, (cx, cz) -> lvl.setChunkForced(cx, cz, false));   // keep only the far end forced
+        sweepU(s, lvl, -4, SECTION);
         sweepStartIn = 3;
         phase = 0; left = total;
         setDirty();
-        broadcast(s, "Station + trains built! Laying " + String.format("%.1f", (total + SECTION) / 1000.0) + " km of line east with "
+        broadcast(s, "Station + trains built! Laying " + String.format("%.1f", (total + SECTION) / 1000.0) + " km of line " + Frame.NAMES[dir] + " with "
                 + planStations + " stations... (you can ride while it builds)", ChatFormatting.WHITE);
         s.getPlayerList().broadcastSystemMessage(Component.literal("  Next: right-click the station block in the platform floor -> Assemble Train. ")
                 .withStyle(ChatFormatting.GRAY).append(MaglevMenu.button("[Menu]", "/maglev", "Open the Maglev menu")), false);
     }
 
     /** Colour schemes: swap the livery blocks of the freshly built train (glue box: x0..121, y1..4, z4..8). */
-    private static void paint(MinecraftServer s, CommandSourceStack at, String scheme, int dz) {
+    private static void paint(MinecraftServer s, ServerLevel lvl, Frame f, String scheme, int dz) {
         String[][] swap = switch (scheme) {
             case "scarlet" -> new String[][]{{"blue_concrete", "red_concrete"}, {"light_blue_stained_glass", "pink_stained_glass"}, {"create:light_blue_seat", "create:red_seat"}};
             case "emerald" -> new String[][]{{"blue_concrete", "green_concrete"}, {"light_blue_stained_glass", "lime_stained_glass"}, {"create:light_blue_seat", "create:green_seat"}};
@@ -414,11 +431,11 @@ public final class BuilderJob extends SavedData {
         };
         for (String[] sw : swap) {
             String from = sw[0].contains(":") ? sw[0] : "minecraft:" + sw[0], to = sw[1].contains(":") ? sw[1] : "minecraft:" + sw[1];
-            s.getCommands().performPrefixedCommand(at, "fill ~ ~1 ~" + (4 + dz) + " ~" + (TRAIN_LEN - 1) + " ~4 ~" + (8 + dz) + " " + to + " replace " + from);
+            Placer.runLines(s, lvl, f, java.util.List.of("fill ~0 ~1 ~" + (4 + dz) + " ~" + (TRAIN_LEN - 1) + " ~4 ~" + (8 + dz) + " " + to + " replace " + from), 0, 0, 0);
         }
     }
 
-    private boolean isNearHead(BlockPos p) { return left > 0 && p.getX() >= x - SEG * 2; }
+    private boolean isNearHead(BlockPos p) { return left > 0 && frame().u(p.getX() + 0.5, p.getZ() + 0.5) >= x - SEG * 2; }
 
     /** Is this piece (starting 'b' blocks after the start section) part of a mid-line stop's platform? */
     private boolean inStopZone(int b) {
@@ -435,36 +452,33 @@ public final class BuilderJob extends SavedData {
     private void step(MinecraftServer s) {
         ServerLevel lvl = level(s);
         if (lvl == null) { left = 0; return; }
+        Frame f = frame();
         // keep the next few chunks loading in the background so the sync load below is usually instant
-        for (int cx = x >> 4; cx <= (x + AHEAD) >> 4; cx++)
-            for (int cz = (z - 1) >> 4; cz <= (z + Z_SPAN) >> 4; cz++)
-                lvl.setChunkForced(cx, cz, true);
+        f.chunks(x, x + AHEAD, -1, Z_SPAN, (cx, cz) -> lvl.setChunkForced(cx, cz, true));
         // every chunk this piece touches must be fully loaded
-        for (int cx = (x - 1) >> 4; cx <= (x + SEG) >> 4; cx++)
-            for (int cz = (z - 1) >> 4; cz <= (z + Z_SPAN) >> 4; cz++)
-                lvl.getChunk(cx, cz);
-        run(s, lvl, left <= TERMINAL || inStopZone(built) ? "function maglevtrain:segment_terminal" : "function maglevtrain:segment");
+        f.chunks(x - 1, x + SEG, -1, Z_SPAN, (cx, cz) -> lvl.getChunk(cx, cz));
+        Placer.run(s, lvl, f, left <= TERMINAL || inStopZone(built) ? "segment_terminal" : "segment", x, 0, 0);
         if (built > 0 && (built + SECTION) % stopEvery == 0 && inStopZone(built)) {      // a stop: station right at this piece's start
             String name = nextName();
+            java.util.List<String> st = new java.util.ArrayList<>();
             for (int k = 0; k < TRACKS; k++)
-                run(s, lvl, "setblock ~ ~1 ~" + (2 + DZ * k) + " create:track_station{TargetTrack:[I;0,-1,4],TargetDirection:0b}");
-            runAt(s, lvl, x - 120, "function maglevtrain:bridge");   // footbridge + giant departure board
-            run(s, lvl, "setblock ~-4 ~2 ~2 minecraft:oak_sign[rotation=4]{front_text:{messages:['\"\"','\"" + name.toUpperCase() + "\"','\"\"','\"\"']}}");
-            addStop(name, x, y + 1, z + 2);
+                st.add("setblock ~0 ~1 ~" + (2 + DZ * k) + " create:track_station{TargetTrack:[I;0,-1,4],TargetDirection:0b}");
+            st.add("setblock ~-4 ~2 ~2 minecraft:oak_sign[rotation=4]{front_text:{messages:['\"\"','\"" + name.toUpperCase() + "\"','\"\"','\"\"']}}");
+            Placer.runLines(s, lvl, f, st, x, 0, 0);
+            Placer.run(s, lvl, f, "bridge", x - 120, 0, 0);   // footbridge + giant departure board
+            addStop(name, x, 1, 2);
             broadcast(s, "New station: " + name, ChatFormatting.AQUA);
         }
         // release chunks we've passed
-        for (int cx = (x - SEG) >> 4; cx < (x - 1) >> 4; cx++)
-            for (int cz = (z - 1) >> 4; cz <= (z + Z_SPAN) >> 4; cz++)
-                lvl.setChunkForced(cx, cz, false);
-        sweep(s, lvl, x - SEG * 2, x + SEG, y, z);
+        f.chunks(x - SEG, x - 2, -1, Z_SPAN, (cx, cz) -> lvl.setChunkForced(cx, cz, false));
+        sweepU(s, lvl, x - SEG * 2, x + SEG);
         x += SEG; left -= SEG; built += SEG;
         if (built % 1024 == 0) broadcast(s, built + " blocks of guideway laid", ChatFormatting.GRAY);
         if (left <= 0) {
             left = 0;
-            run(s, lvl, "function maglevtrain:finish");
-            addStop(endName, x - 20, y + 1, z + 2);
-            runAt(s, lvl, x - 150, "function maglevtrain:bridge");
+            Placer.run(s, lvl, f, "finish", x, 0, 0);
+            addStop(endName, x - 20, 1, 2);
+            Placer.run(s, lvl, f, "bridge", x - 150, 0, 0);
             release(s);
             broadcast(s, "Line finished: " + (built + SECTION) + " blocks, " + mains(0).size() + " stations, " + TRACKS + " platforms each.", ChatFormatting.GREEN);
             s.getPlayerList().broadcastSystemMessage(Component.literal("  ").append(MaglevMenu.button("[Get Autopilot]", "/maglev autopilot", "Schedule that stops at every station")), false);
@@ -480,16 +494,14 @@ public final class BuilderJob extends SavedData {
         s.getCommands().performPrefixedCommand(at, "kill @e[type=minecraft:falling_block," + box + "]");
     }
 
-    private void runAt(MinecraftServer s, ServerLevel lvl, int atX, String cmd) {
-        CommandSourceStack at = s.createCommandSourceStack().withLevel(lvl).withPosition(new Vec3(atX, y, z))
-                .withSuppressedOutput().withPermission(2);
-        s.getCommands().performPrefixedCommand(at, cmd);
-    }
-
-    private void run(MinecraftServer s, ServerLevel lvl, String cmd) {
-        CommandSourceStack at = s.createCommandSourceStack().withLevel(lvl).withPosition(new Vec3(x, y, z))
-                .withSuppressedOutput().withPermission(2);
-        s.getCommands().performPrefixedCommand(at, cmd);
+    /** sweep loose items / falling blocks off the line between u0 and u1 (all tracks) */
+    void sweepU(MinecraftServer s, ServerLevel lvl, int u0, int u1) {
+        BlockPos a = frame().at(u0, -4, -1), b = frame().at(u1, 16, Z_SPAN + 1);
+        int x0 = Math.min(a.getX(), b.getX()), z0 = Math.min(a.getZ(), b.getZ());
+        CommandSourceStack at = s.createCommandSourceStack().withLevel(lvl).withSuppressedOutput().withPermission(2);
+        String box = "x=" + x0 + ",y=" + (oy - 4) + ",z=" + z0 + ",dx=" + Math.abs(a.getX() - b.getX()) + ",dy=20,dz=" + Math.abs(a.getZ() - b.getZ());
+        s.getCommands().performPrefixedCommand(at, "kill @e[type=minecraft:item," + box + "]");
+        s.getCommands().performPrefixedCommand(at, "kill @e[type=minecraft:falling_block," + box + "]");
     }
 
     /** Un-force every chunk the builder may have forced around the head. */
@@ -497,9 +509,7 @@ public final class BuilderJob extends SavedData {
         if (!hasLine) return;
         ServerLevel lvl = level(s);
         if (lvl == null) return;
-        for (int cx = (x - SEG * 2) >> 4; cx <= (x + AHEAD + SEG) >> 4; cx++)
-            for (int cz = (z - 1) >> 4; cz <= (z + Z_SPAN) >> 4; cz++)
-                lvl.setChunkForced(cx, cz, false);
+        frame().chunks(x - SEG * 2, x + AHEAD + SEG, -1, Z_SPAN, (cx, cz) -> lvl.setChunkForced(cx, cz, false));
     }
 
     private static void broadcast(MinecraftServer s, String text, ChatFormatting color) {
@@ -510,6 +520,7 @@ public final class BuilderJob extends SavedData {
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.putString("Dim", dim);
+        tag.putInt("Dir", dir);
         tag.putInt("X", x); tag.putInt("Y", y); tag.putInt("Z", z);
         tag.putInt("Left", left); tag.putInt("Built", built); tag.putBoolean("HasLine", hasLine); tag.putInt("NextName", nextName);
         tag.putInt("Phase", phase); tag.putInt("OX", ox); tag.putInt("OY", oy); tag.putInt("OZ", oz);
@@ -521,6 +532,7 @@ public final class BuilderJob extends SavedData {
         }
         tag.put("Stations", list);
         tag.putBoolean("V3", true);
+        tag.putBoolean("Autopilot", autopilot);
         CompoundTag sk = new CompoundTag();
         skips.forEach((k, set) -> {
             net.minecraft.nbt.ListTag l = new net.minecraft.nbt.ListTag();
@@ -529,7 +541,7 @@ public final class BuilderJob extends SavedData {
         });
         tag.put("Skips", sk);
         tag.putInt("ClearX", clearX); tag.putInt("ClearEnd", clearEnd); tag.putBoolean("Clearing", clearing);
-        tag.putInt("PlanKm", planKm); tag.putInt("PlanStations", planStations);
+        tag.putInt("PlanKm", planKm); tag.putInt("PlanStations", planStations); tag.putInt("PlanDir", planDir);
         net.minecraft.nbt.ListTag pn = new net.minecraft.nbt.ListTag();
         for (String n : planNames) pn.add(net.minecraft.nbt.StringTag.valueOf(n));
         tag.put("PlanNames", pn);
@@ -543,6 +555,8 @@ public final class BuilderJob extends SavedData {
         j.x = tag.getInt("X"); j.y = tag.getInt("Y"); j.z = tag.getInt("Z");
         j.left = tag.getInt("Left"); j.built = tag.getInt("Built"); j.hasLine = tag.getBoolean("HasLine"); j.nextName = tag.getInt("NextName");
         j.phase = tag.getInt("Phase"); j.ox = tag.getInt("OX"); j.oy = tag.getInt("OY"); j.oz = tag.getInt("OZ");
+        j.dir = tag.getInt("Dir");
+        if (!tag.contains("Dir")) { j.x -= j.ox; }   // before 3.2 the head was stored as a world x (lines always went east)
         for (net.minecraft.nbt.Tag t0 : tag.getList("Stations", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
             CompoundTag t = (CompoundTag) t0;
             Station st = new Station(t.getString("Name"), t.getInt("X"), t.getInt("Y"), t.getInt("Z"));
@@ -559,9 +573,11 @@ public final class BuilderJob extends SavedData {
             for (net.minecraft.nbt.Tag t0 : sk.getList(k, net.minecraft.nbt.Tag.TAG_STRING)) set.add(t0.getAsString());
             j.skips.put(Integer.parseInt(k), set);
         }
+        j.autopilot = tag.getBoolean("Autopilot");
         j.clearX = tag.getInt("ClearX"); j.clearEnd = tag.getInt("ClearEnd"); j.clearing = tag.getBoolean("Clearing");
+        if (!tag.contains("Dir") && j.clearing) { j.clearX -= j.ox; j.clearEnd -= j.ox; }
         if (tag.contains("PlanKm")) {
-            j.planKm = tag.getInt("PlanKm"); j.planStations = tag.getInt("PlanStations");
+            j.planKm = tag.getInt("PlanKm"); j.planStations = tag.getInt("PlanStations"); j.planDir = tag.contains("PlanDir") ? tag.getInt("PlanDir") : -1;
             j.planNames.clear();
             for (net.minecraft.nbt.Tag t0 : tag.getList("PlanNames", net.minecraft.nbt.Tag.TAG_STRING)) j.planNames.add(t0.getAsString());
             j.total = tag.getInt("Total"); j.stopEvery = tag.getInt("StopEvery"); j.endName = tag.getString("EndName");

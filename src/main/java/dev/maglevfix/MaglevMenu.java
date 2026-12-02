@@ -114,6 +114,12 @@ public final class MaglevMenu {
         for (BuilderJob.Station st : mains) order.add(st.createName());
         for (int i = mains.size() - 2; i >= 1; i--) order.add(mains.get(i).createName());
         if (order.size() > 1) order.add(order.remove(0));
+        // platform 3 runs the other way round: it heads straight for the far end first, then works back
+        if (track == 2 && order.size() > 2) {
+            String far = mains.get(mains.size() - 1).createName();
+            int at = order.indexOf(far);
+            if (at > 0) for (int i = 0; i < at; i++) order.add(order.remove(0));
+        }
         return order;
     }
 }

@@ -23,7 +23,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  * and "preview" draws the route with glowing placeholder particles + a light column at every station spot.
  */
 public final class Planner {
-    private record Preview(ServerPlayer player, BlockPos origin, int until) {}
+    private record Preview(ServerPlayer player, Frame frame, int until) {}
     private static final List<Preview> previews = new ArrayList<>();
 
     private Planner() {}
@@ -65,6 +65,16 @@ public final class Planner {
                             j.planNames.set(i, n); j.setDirty();
                             return 1;
                         }))))
+                .then(Commands.literal("dir").then(Commands.argument("direction", StringArgumentType.word())
+                        .suggests((c, b) -> net.minecraft.commands.SharedSuggestionProvider.suggest(List.of("facing", "east", "south", "west", "north"), b))
+                        .executes(c -> {
+                            String w = StringArgumentType.getString(c, "direction").toLowerCase();
+                            BuilderJob j = BuilderJob.of(c.getSource().getServer());
+                            j.planDir = w.equals("facing") ? -1 : java.util.Arrays.asList(Frame.NAMES).indexOf(w);
+                            if (!w.equals("facing") && j.planDir < 0) { j.planDir = -1; c.getSource().sendFailure(Component.literal("Directions: facing, east, south, west, north")); return 0; }
+                            j.setDirty();
+                            return report(c.getSource());
+                        })))
                 .then(Commands.literal("preview").executes(c -> preview(c.getSource())))
                 .executes(c -> report(c.getSource()));
     }
@@ -74,7 +84,8 @@ public final class Planner {
         j.fixPlan();
         String err = BuilderJob.planError(src.getServer());
         if (err != null) { src.sendFailure(Component.literal(err)); return 0; }
-        src.sendSuccess(() -> Component.literal("Plan: " + j.planKm + " km, " + j.planStations + " stations: " + String.join(" → ", j.planNames))
+        String way = j.planDir < 0 ? "the way you face" : Frame.NAMES[j.planDir];
+        src.sendSuccess(() -> Component.literal("Plan: " + j.planKm + " km " + way + ", " + j.planStations + " stations: " + String.join(" → ", j.planNames))
                 .withStyle(ChatFormatting.AQUA), false);
         return 1;
     }
@@ -96,14 +107,17 @@ public final class Planner {
         if (err != null) { src.sendFailure(Component.literal(err)); return 0; }
         BuilderJob j = BuilderJob.of(src.getServer());
         BlockPos origin = BlockPos.containing(src.getPosition());
+        int dir = j.planDir >= 0 ? j.planDir : Frame.fromDirection(p.getDirection());
+        Frame fr = new Frame(origin.getX(), origin.getY(), origin.getZ(), dir);
         previews.removeIf(pv -> pv.player() == p);
-        previews.add(new Preview(p, origin, src.getServer().getTickCount() + 400));
+        previews.add(new Preview(p, fr, src.getServer().getTickCount() + 400));
         // terrain check along the route (only where the world is already loaded - no generating)
         ServerLevel lvl = p.serverLevel();
         int[] geo = j.planGeometry();
         int len = geo[0] + BuilderJob.SECTION, samples = 0, water = 0, maxCut = 0, maxGap = 0;
-        for (int dx = 0; dx <= len; dx += 32) {
-            int x = origin.getX() + dx, z = origin.getZ() + 15;
+        for (int du = 0; du <= len; du += 32) {
+            BlockPos c0 = fr.at(du, 0, 15);
+            int x = c0.getX(), z = c0.getZ();
             if (!lvl.hasChunk(x >> 4, z >> 4)) continue;
             samples++;
             int top = lvl.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
@@ -114,7 +128,7 @@ public final class Planner {
         int[] xs = stationOffsets(j);
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < xs.length; i++) sb.append(i == 0 ? "" : "  →  ").append(j.planNames.get(i)).append(" (").append(String.format("%.1f", xs[i] / 1000.0)).append(" km)");
-        p.sendSystemMessage(Component.literal("Route preview: " + String.format("%.1f", len / 1000.0) + " km EAST from here (glowing line + light columns = stations, 20 s)")
+        p.sendSystemMessage(Component.literal("Route preview: " + String.format("%.1f", len / 1000.0) + " km " + Frame.NAMES[dir].toUpperCase() + " from here (glowing line + light columns = stations, 20 s)")
                 .withStyle(ChatFormatting.AQUA));
         p.sendSystemMessage(Component.literal(sb.toString()).withStyle(ChatFormatting.WHITE));
         if (samples > 0) {
@@ -140,17 +154,19 @@ public final class Planner {
         for (Preview pv : previews) {
             ServerPlayer p = pv.player();
             ServerLevel lvl = p.serverLevel();
-            BlockPos o = pv.origin();
-            int px = (int) p.getX() - o.getX();
+            Frame fr = pv.frame();
+            int pu = (int) fr.u(p.getX(), p.getZ());
             for (int k = 0; k < 3; k++) {   // the 3 tracks, near the player (particles only show ~500 blocks away)
-                int z = o.getZ() + 6 + 9 * k;
-                for (int dx = Math.max(0, px - 160); dx <= Math.min(len, px + 320); dx += 4)
-                    lvl.sendParticles(p, ParticleTypes.END_ROD, true, o.getX() + dx + 0.5, o.getY() + 0.6, z + 0.5, 1, 0, 0, 0, 0);
+                for (int du = Math.max(0, pu - 160); du <= Math.min(len, pu + 320); du += 4) {
+                    var w = fr.point(du + 0.5, 0.6, 6 + 9 * k + 0.5);
+                    lvl.sendParticles(p, ParticleTypes.END_ROD, true, w.x, w.y, w.z, 1, 0, 0, 0, 0);
+                }
             }
             for (int i = 0; i < xs.length; i++) {
-                double x = o.getX() + xs[i] + 0.5, z = o.getZ() + 2.5;
-                for (int y = 0; y < 24; y += 2)
-                    lvl.sendParticles(p, i == 0 || i == xs.length - 1 ? ParticleTypes.SOUL_FIRE_FLAME : ParticleTypes.GLOW, true, x, o.getY() + 1 + y, z, 2, 0.2, 0.3, 0.2, 0);
+                for (int y = 0; y < 24; y += 2) {
+                    var w = fr.point(xs[i] + 0.5, 1 + y, 2.5);
+                    lvl.sendParticles(p, i == 0 || i == xs.length - 1 ? ParticleTypes.SOUL_FIRE_FLAME : ParticleTypes.GLOW, true, w.x, w.y, w.z, 2, 0.2, 0.3, 0.2, 0);
+                }
             }
         }
     }
