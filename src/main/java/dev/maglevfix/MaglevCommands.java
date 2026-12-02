@@ -42,11 +42,11 @@ public final class MaglevCommands {
                                 })))
                 .then(Commands.literal("toggle").requires(OP)
                         .then(Commands.argument("option", com.mojang.brigadier.arguments.StringArgumentType.word())
-                                .suggests((c, b) -> net.minecraft.commands.SharedSuggestionProvider.suggest(java.util.List.of("sounds", "autoseat", "screens", "protect"), b))
+                                .suggests((c, b) -> net.minecraft.commands.SharedSuggestionProvider.suggest(java.util.List.of("sounds", "autoseat", "screens", "protect", "lite"), b))
                                 .executes(c -> {
                                     String o = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "option").toLowerCase();
-                                    var val = switch (o) { case "sounds" -> MaglevConfig.SOUNDS; case "autoseat" -> MaglevConfig.AUTOSEAT; case "screens" -> MaglevConfig.SCREENS; case "protect" -> MaglevConfig.PROTECT; default -> null; };
-                                    if (val == null) { c.getSource().sendFailure(Component.literal("Options: sounds, autoseat, screens, protect")); return 0; }
+                                    var val = switch (o) { case "sounds" -> MaglevConfig.SOUNDS; case "autoseat" -> MaglevConfig.AUTOSEAT; case "screens" -> MaglevConfig.SCREENS; case "protect" -> MaglevConfig.PROTECT; case "lite" -> MaglevConfig.LITE; default -> null; };
+                                    if (val == null) { c.getSource().sendFailure(Component.literal("Options: sounds, autoseat, screens, protect, lite")); return 0; }
                                     val.set(!val.get()); MaglevConfig.SPEC.save();
                                     boolean now = val.get();
                                     c.getSource().sendSuccess(() -> Component.literal(o + " " + (now ? "ON" : "OFF")).withStyle(ChatFormatting.AQUA), true);
@@ -107,7 +107,7 @@ public final class MaglevCommands {
                         .executes(c -> { c.getSource().sendFailure(Component.literal("This deletes the line's trains and track. Type /maglev remove confirm")); return 0; })
                         .then(Commands.literal("confirm").executes(c -> MaglevStart.remove(c.getSource()))))
                 .then(Commands.literal("schedule").requires(OP)
-                        .then(Commands.argument("platform", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, BuilderJob.TRACKS))
+                        .then(Commands.argument("platform", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 5))
                                 .then(Commands.literal("reset").executes(c -> {
                                     BuilderJob.resetStops(c.getSource().getServer(), com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "platform") - 1);
                                     c.getSource().sendSuccess(() -> Component.literal("Stop pattern reset.").withStyle(ChatFormatting.AQUA), true);
@@ -116,14 +116,13 @@ public final class MaglevCommands {
                                 .then(Commands.argument("station", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
                                         .then(Commands.literal("stop").executes(c -> setStop(c, true)))
                                         .then(Commands.literal("skip").executes(c -> setStop(c, false))))))
-                .then(Commands.literal("build").requires(OP).executes(c -> {
-                    String err = BuilderJob.planError(c.getSource().getServer());
-                    if (err != null) { c.getSource().sendFailure(Component.literal(err)); return 0; }
-                    int pd = BuilderJob.of(c.getSource().getServer()).planDir;
-                    int dir = pd >= 0 ? pd : c.getSource().getEntity() != null ? Frame.fromDirection(c.getSource().getEntity().getDirection()) : 0;
-                    BuilderJob.start(c.getSource(), net.minecraft.core.BlockPos.containing(c.getSource().getPosition()), dir);
-                    return 1;
-                }))
+                .then(Commands.literal("build").requires(OP)
+                        .then(Commands.argument("stations", com.mojang.brigadier.arguments.IntegerArgumentType.integer(2, BuilderJob.MAX_STATIONS))
+                                .executes(c -> build(c.getSource(), com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "stations"))))
+                        .executes(c -> build(c.getSource(), 0)))
+                .then(Commands.literal("cars").requires(OP)
+                        .then(Commands.argument("cars", com.mojang.brigadier.arguments.IntegerArgumentType.integer(BuilderJob.MIN_CARS, BuilderJob.MAX_CARS))
+                                .executes(c -> MaglevStart.resize(c.getSource(), com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "cars")))))
                 .then(Commands.literal("more").requires(OP).executes(c -> {
                     if (BuilderJob.more(c.getSource().getServer())) return 1;
                     c.getSource().sendFailure(Component.literal("No maglev line yet - use /maglev build first."));
@@ -180,6 +179,17 @@ public final class MaglevCommands {
               + " /maglev check - (stand by the track) find and repair gaps along the whole line\n"
               + " /maglev speed <blocks/s> - set train top speed (now " + MaglevConfig.TOP_SPEED.get() + ")")
                 .withStyle(ChatFormatting.AQUA));
+        return 1;
+    }
+
+    /** /maglev build [stations]: build the planned line here (stations 2-15; the line gets longer if it needs to) */
+    private static int build(CommandSourceStack src, int stations) {
+        BuilderJob j = BuilderJob.of(src.getServer());
+        if (stations > 0) { j.planStations = stations; j.fixPlan(); j.fitKm(); j.setDirty(); }
+        String err = BuilderJob.planError(src.getServer());
+        if (err != null) { src.sendFailure(Component.literal(err)); return 0; }
+        int dir = j.planDir >= 0 ? j.planDir : src.getEntity() != null ? Frame.fromDirection(src.getEntity().getDirection()) : 0;
+        BuilderJob.start(src, net.minecraft.core.BlockPos.containing(src.getPosition()), dir);
         return 1;
     }
 }

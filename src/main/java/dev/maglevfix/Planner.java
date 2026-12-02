@@ -23,14 +23,14 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  * and "preview" draws the route with glowing placeholder particles + a light column at every station spot.
  */
 public final class Planner {
-    private record Preview(ServerPlayer player, Frame frame, int until) {}
+    private record Preview(ServerPlayer player, Route route, int until) {}
     private static final List<Preview> previews = new ArrayList<>();
 
     private Planner() {}
 
     public static LiteralArgumentBuilder<CommandSourceStack> command() {
         return Commands.literal("plan")
-                .then(Commands.literal("km").then(Commands.argument("km", IntegerArgumentType.integer(1, 64)).executes(c -> {
+                .then(Commands.literal("km").then(Commands.argument("km", IntegerArgumentType.integer(1, BuilderJob.MAX_KM)).executes(c -> {
                     BuilderJob j = BuilderJob.of(c.getSource().getServer());
                     int old = j.planKm;
                     int want = IntegerArgumentType.getInteger(c, "km");
@@ -40,12 +40,15 @@ public final class Planner {
                     j.setDirty();
                     return report(c.getSource());
                 })))
-                .then(Commands.literal("stations").then(Commands.argument("count", IntegerArgumentType.integer(2, 12)).executes(c -> {
+                .then(Commands.literal("stations").then(Commands.argument("count", IntegerArgumentType.integer(2, BuilderJob.MAX_STATIONS)).executes(c -> {
                     BuilderJob j = BuilderJob.of(c.getSource().getServer());
                     int old = j.planStations;
                     java.util.List<String> oldNames = new ArrayList<>(j.planNames);
                     j.planStations = IntegerArgumentType.getInteger(c, "count"); j.fixPlan();
+                    int oldKm = j.planKm;
+                    j.fitKm();   // more stations: the line grows to fit them
                     if (j.planGeometry() == null) {
+                        j.planKm = oldKm;
                         j.planStations = old; j.planNames.clear(); j.planNames.addAll(oldNames);
                         c.getSource().sendFailure(Component.literal("Too many stations for " + j.planKm + " km (min ~0.6 km apart) - make the line longer first."));
                         return 0;
@@ -83,6 +86,18 @@ public final class Planner {
                     j.setDirty();
                     return report(c.getSource());
                 })))
+                .then(Commands.literal("branches").then(Commands.argument("on", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(c -> {
+                    BuilderJob j = BuilderJob.of(c.getSource().getServer());
+                    j.planBranches = com.mojang.brigadier.arguments.BoolArgumentType.getBool(c, "on");
+                    j.setDirty();
+                    return report(c.getSource());
+                })))
+                .then(Commands.literal("curves").then(Commands.argument("on", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(c -> {
+                    BuilderJob j = BuilderJob.of(c.getSource().getServer());
+                    j.planCurves = com.mojang.brigadier.arguments.BoolArgumentType.getBool(c, "on");
+                    j.setDirty();
+                    return report(c.getSource());
+                })))
                 .then(Commands.literal("preview").executes(c -> preview(c.getSource())))
                 .executes(c -> report(c.getSource()));
     }
@@ -93,7 +108,8 @@ public final class Planner {
         String err = BuilderJob.planError(src.getServer());
         if (err != null) { src.sendFailure(Component.literal(err)); return 0; }
         String way = j.planDir < 0 ? "the way you face" : Frame.NAMES[j.planDir];
-        src.sendSuccess(() -> Component.literal("Plan: " + j.planKm + " km " + way + ", " + j.planCars + "-car trains, " + j.planStations + " stations: " + String.join(" → ", j.planNames))
+        src.sendSuccess(() -> Component.literal("Plan: " + j.planKm + " km " + way + (j.planCurves ? " curving left/right" : " dead straight") + ", " + j.planCars + "-car trains, "
+                + (j.planBranches ? "5 platforms (3 main + left and right branch), " : "3 platforms, ") + j.planStations + " stations: " + String.join(" → ", j.planNames))
                 .withStyle(ChatFormatting.AQUA), false);
         return 1;
     }
@@ -116,7 +132,7 @@ public final class Planner {
         BuilderJob j = BuilderJob.of(src.getServer());
         BlockPos origin = BlockPos.containing(src.getPosition());
         int dir = j.planDir >= 0 ? j.planDir : Frame.fromDirection(p.getDirection());
-        Frame fr = new Frame(origin.getX(), origin.getY(), origin.getZ(), dir);
+        Route fr = j.plannedRoute(origin.getX(), origin.getY(), origin.getZ(), dir);
         previews.removeIf(pv -> pv.player() == p);
         previews.add(new Preview(p, fr, src.getServer().getTickCount() + 400));
         // terrain check along the route (only where the world is already loaded - no generating)
@@ -124,7 +140,8 @@ public final class Planner {
         int[] geo = j.planGeometry();
         int len = geo[0] + BuilderJob.SECTION, samples = 0, water = 0, maxCut = 0, maxGap = 0;
         for (int du = 0; du <= len; du += 32) {
-            BlockPos c0 = fr.at(du, 0, 15);
+            var cp = fr.point(du, 0, 15);
+            BlockPos c0 = BlockPos.containing(cp.x, cp.y, cp.z);
             int x = c0.getX(), z = c0.getZ();
             if (!lvl.hasChunk(x >> 4, z >> 4)) continue;
             samples++;
@@ -136,7 +153,8 @@ public final class Planner {
         int[] xs = stationOffsets(j);
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < xs.length; i++) sb.append(i == 0 ? "" : "  →  ").append(j.planNames.get(i)).append(" (").append(String.format("%.1f", xs[i] / 1000.0)).append(" km)");
-        p.sendSystemMessage(Component.literal("Route preview: " + String.format("%.1f", len / 1000.0) + " km " + Frame.NAMES[dir].toUpperCase() + " from here (glowing line + light columns = stations, 20 s)")
+        p.sendSystemMessage(Component.literal("Route preview: " + String.format("%.1f", len / 1000.0) + " km " + Frame.NAMES[dir].toUpperCase()
+                + (fr.legs.size() > 1 ? " with " + (fr.legs.size() - 1) + " curves" : "") + " from here (glowing line + light columns = stations, 20 s)")
                 .withStyle(ChatFormatting.AQUA));
         p.sendSystemMessage(Component.literal(sb.toString()).withStyle(ChatFormatting.WHITE));
         if (samples > 0) {
@@ -162,8 +180,8 @@ public final class Planner {
         for (Preview pv : previews) {
             ServerPlayer p = pv.player();
             ServerLevel lvl = p.serverLevel();
-            Frame fr = pv.frame();
-            int pu = (int) fr.u(p.getX(), p.getZ());
+            Route fr = pv.route();
+            int pu = (int) fr.uvAny(p.getX(), p.getZ())[0];
             for (int k = 0; k < 3; k++) {   // the 3 tracks, near the player (particles only show ~500 blocks away)
                 for (int du = Math.max(0, pu - 160); du <= Math.min(len, pu + 320); du += 4) {
                     var w = fr.point(du + 0.5, 0.6, 6 + 9 * k + 0.5);

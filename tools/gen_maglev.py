@@ -172,6 +172,7 @@ DZ = 9                   # track spacing (each track: platform 2 + wall + train 
 ZMAX = ZW2 + DZ * (TRACKS - 1) + CLEAR_SIDE
 BOARD = "maglevfix:departure_board"
 KIND = ["LOCAL", "EXPRESS", "LOCAL"]
+PLAT_BASE = 0            # platform numbers start at PLAT_BASE + 1 (branch lines are platforms 4 and 5)
 
 def chunked(o):
     """fill helper that splits long x ranges into 64-wide pieces (fill is limited to 32768 blocks)."""
@@ -227,7 +228,7 @@ def platform(x0, x1, out):
         for xx in range(x0, x1 + 1):
             if xx % 8 == 4: F(xx, 2, ZP1 + dz, xx, 6, ZP1 + dz, "minecraft:quartz_pillar")
             if xx % 16 == 12:   # platform number on the pillar
-                o(f"setblock ~{xx} ~4 ~{ZP2 + dz} " + SIGN("south", ["PLATFORM", str(k + 1), KIND[k], ""], "light_blue"))
+                o(f"setblock ~{xx} ~4 ~{ZP2 + dz} " + SIGN("south", ["PLATFORM", str(k + 1 + PLAT_BASE), KIND[k], ""], "light_blue"))
             if xx % 8 == 0: o(f"setblock ~{xx} ~6 ~{ZP2 + dz} {LIGHT('down')}")
             if xx % 64 == 40: o(f"setblock ~{xx} ~6 ~{ZP1 + dz} {BOARD}[facing=east]")   # small platform board
         F(x0, 7, ZP1 + dz, x1, 7, ZW1 + dz, QSLAB)
@@ -266,12 +267,11 @@ def msg(text, color="white"):
 P = ["# ===== start station section ====="]
 guideway(-2, SECTION - 1, P, clear_z0=ZP1)
 # the platform also covers where a train coming back WEST stops (its rear bogey at the marker)
-P0, P1 = min(DOORS) - 5, STATION_X + LEN + 4
+P0, P1 = min(DOORS) - 5, 95   # covers a 2-car train; the mod adds platform to fit longer trains (trains stop centred both ways)
 platform(P0, P1, P)
 P += [f"setblock ~{P0-2} ~0 ~{ZP1} {QST('east')}", f"setblock ~{P0-2} ~0 ~{ZP2} {QST('east')}",
       f"fill ~{P0-1} ~0 ~{ZP1} ~{P0-1} ~0 ~{ZP2} {Q}",
-      f"setblock ~{P0-1} ~1 ~{ZP1} {QST('east')}", f"setblock ~{P0-1} ~1 ~{ZP2} {QST('east')}",
-      f"setblock ~{P0} ~2 ~{ZP2} minecraft:oak_sign[rotation=4]{{front_text:{{messages:['\"\"','\"MAGLEV WEST\"','\"\"','\"\"']}}}}"]
+      f"setblock ~{P0-1} ~1 ~{ZP1} {QST('east')}", f"setblock ~{P0-1} ~1 ~{ZP2} {QST('east')}"]   # (the station's name sign is put up by the mod - it's whatever you named it)
 BRIDGE_X = P0 + 3
 bridge(BRIDGE_X, P)
 write("place", P)
@@ -318,6 +318,34 @@ for k in range(TRACKS):
             f"setblock ~-20 ~1 ~{ZP2 + dz} create:track_station{{TargetTrack:[I;0,-1,{ZC - ZP2}],TargetDirection:0b}}"]
 fin.append(f"setblock ~-24 ~2 ~{ZP2} minecraft:oak_sign[rotation=4]{{front_text:{{messages:['\"\"','\"MAGLEV EAST\"','\"\"','\"\"']}}}}")
 write("finish", fin)
+# ---- branch lines: ONE track each, beside the main line (platform 4 curves left, platform 5 curves right) ----
+TRACKS, ZMAX, KIND = 1, ZW2 + CLEAR_SIDE, ["BRANCH"]
+for num in (4, 5):
+    PLAT_BASE = num - 1
+    bp = [f"# branch (platform {num}) start section: guideway + platform; the mod adds the train and station"]
+    guideway(-2, SECTION - 1, bp, clear_z0=ZP1)
+    platform(P0, P1, bp)
+    bp += [f"setblock ~{P0-2} ~0 ~{ZP1} {QST('east')}", f"setblock ~{P0-2} ~0 ~{ZP2} {QST('east')}",
+           f"fill ~{P0-1} ~0 ~{ZP1} ~{P0-1} ~0 ~{ZP2} {Q}",
+           f"setblock ~{P0-1} ~1 ~{ZP1} {QST('east')}", f"setblock ~{P0-1} ~1 ~{ZP2} {QST('east')}"]
+    write(f"br{num}_place", bp)
+    bt = [f"# branch (platform {num}) 32-block piece with platform"]
+    guideway(0, SEG - 1, bt, clear_z0=ZP1)
+    platform(0, SEG - 1, bt)
+    write(f"br{num}_segment_terminal", bt)
+bs = ["# branch: one 32-block piece of single-track guideway"]
+guideway(0, SEG - 1, bs)
+write("br_segment", bs)
+bc = ["# branch: remove a 32-block piece"]
+_F = chunked(bc.append)
+_F(0, -2, ZP1 - 1, SEG - 1, CLEAR_UP + 3, ZMAX + 1, "air")
+_F(0, -30, ZC, SEG - 1, -3, ZC, "air", "replace minecraft:light_gray_concrete")
+write("br_clear", bc)
+write("br_finish", ["# branch end (1 block past the track)", f"fill ~ ~0 ~{ZC - 1} ~ ~2 ~{ZC + 1} minecraft:yellow_concrete",
+                    f"setblock ~ ~3 ~{ZC} minecraft:redstone_lamp[lit=true]",
+                    f"setblock ~-20 ~1 ~{ZP2} create:track_station{{TargetTrack:[I;0,-1,{ZC - ZP2}],TargetDirection:0b}}"])
+TRACKS, ZMAX, KIND, PLAT_BASE = 3, ZW2 + DZ * 2 + CLEAR_SIDE, ["LOCAL", "EXPRESS", "LOCAL"], 0
+
 write("tick", [
     "# magnetic sparks under every train = levitation look",
     "execute as @e[type=create:carriage_contraption] at @s run particle minecraft:electric_spark ~ ~0.3 ~ 6 0.05 0.6 0 8",

@@ -36,7 +36,11 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public final class Announcer {
     private static final String P = "com.simibubi.create.";
     private static final double SAFE_SPEED = 30;   // blocks/s
-    private static final int SEND_EVERY = 5;       // ticks between screen updates
+    private static final int SEND_EVERY = 5;       // ticks between screen updates (Lite mode: 4x slower)
+    static int sendEvery() { return MaglevConfig.LITE.get() ? 20 : SEND_EVERY; }
+    /** predictions are shared by every board, screen and phone for a little while instead of recomputed by each */
+    private static Map<Integer, List<List<Stop>>> futCache;
+    private static int futAt = Integer.MIN_VALUE / 2;
     private static final Map<UUID, String> lastStop = new HashMap<>();
     private static final Map<UUID, String> chimed = new HashMap<>();
     private static final Map<UUID, Long> lastHum = new HashMap<>();
@@ -55,7 +59,7 @@ public final class Announcer {
         }
         BuilderJob j = BuilderJob.of(src.getServer());
         String match = null;
-        for (BuilderJob.Station st : j.mains(0)) if (st.name.equalsIgnoreCase(station.trim())) match = st.name;
+        for (BuilderJob.Station st : j.stations) if (!st.twin && st.name.equalsIgnoreCase(station.trim())) match = st.name;   // branch termini too
         if (match == null) { src.sendFailure(Component.literal("No station called " + station)); return 0; }
         alerts.put(p.getUUID(), match); warned.remove(p.getUUID());
         String m = match;
@@ -84,6 +88,7 @@ public final class Announcer {
     private static MethodHandle getCarriage, carriageTrain, currentStation, navigation, destination, distance, name, speed,
             runtime, getSchedule, paused, currentEntry, state, condContext, getContraption, getBlocks, getSeats, getSeatMapping,
             addSitting, toGlobal, toLocal, railwaysGetter, trainsGetter, graphGetter, getPoints, bePos;
+    private static MethodHandle predTicks, ticksInTransit;
     private static Object stationType;
 
     private Announcer() {}
@@ -116,6 +121,8 @@ public final class Announcer {
         getSchedule = pub.findVirtual(runtimeCls, "getSchedule", MethodType.methodType(scheduleCls));
         paused = MethodHandles.privateLookupIn(runtimeCls, MethodHandles.lookup()).findGetter(runtimeCls, "paused", boolean.class);
         currentEntry = pub.findGetter(runtimeCls, "currentEntry", int.class);
+        predTicks = pub.findGetter(runtimeCls, "predictionTicks", List.class);
+        ticksInTransit = pub.findGetter(runtimeCls, "ticksInTransit", int.class);
         state = pub.findGetter(runtimeCls, "state", stateCls);
         condContext = pub.findGetter(runtimeCls, "conditionContext", List.class);
         getContraption = pub.findVirtual(ace, "getContraption", MethodType.methodType(contraptionCls));
@@ -138,7 +145,7 @@ public final class Announcer {
         if (broken || !net.neoforged.fml.ModList.get().isLoaded("create")) return;
         try {
             init();
-            boolean send = s.getTickCount() % SEND_EVERY == 0;
+            boolean send = s.getTickCount() % sendEvery() == 0;
             for (ServerPlayer p : s.getPlayerList().getPlayers()) {
                 Entity root = p.getRootVehicle();
                 if (cce.isInstance(root)) {                       // sitting in a train
@@ -174,7 +181,7 @@ public final class Announcer {
         String label = server != null ? trainLabel(server, train) : null;
         checkAlert(p, train, here, dest);
         String tag = label != null ? "  ·  " + label : "";
-        if (server != null) RideStats.get(server).ride(server, p, v, SEND_EVERY / 20.0, here != null ? disp(name.invoke(here)) : null, boarded);
+        if (server != null) RideStats.get(server).ride(server, p, v, sendEvery() / 20.0, here != null ? disp(name.invoke(here)) : null, boarded);
         if (MaglevConfig.SOUNDS.get()) sounds(p, v, here != null ? departsIn(train) : -1);
         if (here != null) {
             String st = disp(name.invoke(here));
@@ -273,8 +280,10 @@ public final class Announcer {
             int entry = Math.floorMod((int) currentEntry.invoke(rt), n);
             Object here = currentStation.invoke(t);
             int left = departsIn(t);
-            if (here != null && station.equals(name.invoke(here)))
-                return new Next(0, disp(order.get((entry + 1) % n)), true, left, "at the platform");
+            if (here != null && station.equals(name.invoke(here))) {   // its next stop = the one after THIS station (the entry may already have moved on)
+                int ci = order.indexOf(station);
+                return new Next(0, disp(order.get(((ci >= 0 ? ci : entry) + 1) % n)), true, left, "at the platform");
+            }
             String where;
             double time;
             if (String.valueOf(state.invoke(rt)).equals("IN_TRANSIT")) {
@@ -299,6 +308,13 @@ public final class Announcer {
                 }
             }
         }
+        // same arrival time as the phone and the boards (learned travel times, curves)
+        if (best != null && !best.present()) {
+            double fe = Double.MAX_VALUE;
+            for (List<Stop> tr : futureStops(s).getOrDefault(track, List.of()))
+                for (Stop st : tr) if (st.createName().equals(station)) { if (!st.boarding()) fe = Math.min(fe, st.at()); break; }
+            if (fe < Double.MAX_VALUE) best = new Next(fe, best.towards(), false, -1, best.where());
+        }
         return best;
     }
 
@@ -306,9 +322,12 @@ public final class Announcer {
         BuilderJob j = BuilderJob.of(s);
         if (!j.hasLine() || p.level() != s.overworld()) return;
         BuilderJob.Station at = null;
-        for (BuilderJob.Station st : j.stations)   // on a station platform? (station block sits in the platform floor)
-            if (!st.twin && Math.abs(j.frame().u(p.getX(), p.getZ()) - j.su(st) - 0.5) <= j.trainLen() + 10
-                    && Math.abs(j.frame().v(p.getX(), p.getZ()) - j.sv(st) - 0.5) <= 3.5 && Math.abs(p.getY() - st.y) <= 5) { at = st; break; }
+        for (BuilderJob.Station st : j.stations) {   // on a station platform? (each platform in its own route: branches too)
+            if (st.twin) continue;
+            double[] puv = j.routeFor(st.track).uvAny(p.getX(), p.getZ());
+            if (Math.abs(puv[0] - j.su(st) - 0.5) <= j.trainLen() + 10
+                    && Math.abs(puv[1] - j.sv(st) - 0.5) <= 3.5 && Math.abs(p.getY() - st.y) <= 5) { at = st; break; }
+        }
         if (at == null) { chimed.remove(p.getUUID()); return; }
         Next next = nextTrain(s, at.track, at.name);
         String kind = BuilderJob.KIND[Math.min(at.track, BuilderJob.KIND.length - 1)].toUpperCase();
@@ -321,7 +340,7 @@ public final class Announcer {
             return;
         }
         if (next.present()) {
-            String sub = (next.departIn() >= 0 ? "Doors close in " + next.departIn() + " s" : "Boarding now") + "   ·   to " + next.towards();
+            String sub = "Next stop " + next.towards() + "   ·   " + (next.departIn() >= 0 ? "doors close in " + next.departIn() + " s" : "boarding now");
             show(p, new ScreenPayload(head, "Train at platform", sub, "✔ Mind the gap - please board quickly", 4),
                     Component.literal("▣ " + at.name + "  ·  ").withStyle(ChatFormatting.AQUA)
                             .append(Component.literal("train at platform").withStyle(ChatFormatting.GREEN))
@@ -333,8 +352,8 @@ public final class Announcer {
         if (soon && !at.name.equals(chimed.put(p.getUUID(), at.name)) && MaglevConfig.SOUNDS.get()) p.playNotifySound(SoundEvents.NOTE_BLOCK_BELL.value(), SoundSource.MASTER, 0.9f, 1.0f);
         if (!soon) chimed.remove(p.getUUID());
         show(p, new ScreenPayload(head, soon ? "Train arriving" : "Next train in " + clock(sec),
-                        "Train is " + next.where() + "   ·   to " + next.towards(),
-                        soon ? "⚠ Please stand behind the yellow line" : "Arrives in " + clock(sec), soon ? 3 : 2),
+                        "Calls next at " + next.towards() + "   ·   now " + next.where(),
+                        soon ? "⚠ Please stand behind the yellow line" : "Live from the train  ·  times get better every trip", soon ? 3 : 2),
                 Component.literal("▣ " + at.name + "  ·  ").withStyle(ChatFormatting.AQUA)
                         .append(Component.literal(soon ? "train arriving - stand behind the yellow line" : "next train in " + clock(sec)).withStyle(soon ? ChatFormatting.YELLOW : ChatFormatting.WHITE))
                         .append(Component.literal("  → " + next.towards()).withStyle(ChatFormatting.GRAY)));
@@ -346,7 +365,7 @@ public final class Announcer {
         List<double[]> out = new java.util.ArrayList<>();
         BuilderJob j = BuilderJob.of(s);
         List<BlockPos> wests = new java.util.ArrayList<>();
-        for (int k = 0; k < BuilderJob.TRACKS; k++) if (!j.mains(k).isEmpty()) wests.add(j.mains(k).get(0).pos());
+        for (int k = 0; k < j.trackCount(); k++) if (!j.mains(k).isEmpty()) wests.add(j.mains(k).get(0).pos());
         Class<?> carriageCls = Class.forName(P + "content.trains.entity.Carriage");
         Class<?> tp = Class.forName(P + "content.trains.entity.TravellingPoint");
         Class<?> graphCls = Class.forName(P + "content.trains.graph.TrackGraph");
@@ -363,11 +382,12 @@ public final class Announcer {
             Vec3 a = (Vec3) pos.invoke(lead.invoke(cars.get(0)), graph);
             Vec3 b = (Vec3) pos.invoke(lead.invoke(cars.get(cars.size() - 1)), graph);
             double v = (double) speed.invoke(t);
-            Frame fr = j.frame();   // map positions are along the line (u), whichever way it was built
-            double ua = fr.u(a.x, a.z), ub = fr.u(b.x, b.z);
+            Route tr = j.routeFor(track);   // each train along its own route (branches have their own)
+            double ua = tr.uvAny(a.x, a.z)[0], ub = tr.uvAny(b.x, b.z)[0];   // map positions are along the line (chainage), bends and all
             double heading = Math.abs(v) < 0.01 ? 0 : Math.signum(ua - ub) * Math.signum(v);
             out.add(new double[]{(ua + ub) / 2, heading, Math.abs(v) * 20, track});
         }
+        out.sort((a, b) -> Double.compare(a[3], b[3]));   // Train 1 = platform 1, everywhere
         return out;
     }
 
@@ -377,14 +397,13 @@ public final class Announcer {
         com.google.gson.JsonArray out = new com.google.gson.JsonArray();
         BuilderJob j = BuilderJob.of(s);
         List<BlockPos> wests = new java.util.ArrayList<>();
-        for (int k = 0; k < BuilderJob.TRACKS; k++) wests.add(j.mains(k).isEmpty() ? null : j.mains(k).get(0).pos());
+        for (int k = 0; k < j.trackCount(); k++) wests.add(j.mains(k).isEmpty() ? null : j.mains(k).get(0).pos());
         Class<?> carriageCls = Class.forName(P + "content.trains.entity.Carriage");
         Class<?> tp = Class.forName(P + "content.trains.entity.TravellingPoint");
         Class<?> graphCls = Class.forName(P + "content.trains.graph.TrackGraph");
         MethodHandle carriages = MethodHandles.publicLookup().findGetter(trainCls, "carriages", List.class);
         MethodHandle lead = MethodHandles.publicLookup().findVirtual(carriageCls, "getLeadingPoint", MethodType.methodType(tp));
         MethodHandle pos = MethodHandles.publicLookup().findVirtual(tp, "getPosition", MethodType.methodType(Vec3.class, graphCls));
-        Frame fr = j.frame();
         for (Object t : ((Map<?, ?>) trainsGetter.invoke(railwaysGetter.invoke())).values()) {
             int track = -1;
             for (int k = 0; k < wests.size(); k++) if (onLine(t, wests.get(k))) { track = k; break; }
@@ -412,7 +431,7 @@ public final class Announcer {
             List<?> cars = (List<?>) carriages.invoke(t);
             if (!cars.isEmpty()) {
                 Vec3 a = (Vec3) pos.invoke(lead.invoke(cars.get(0)), graphGetter.invoke(t));
-                o.addProperty("km", fr.u(a.x, a.z) / 1000.0);
+                o.addProperty("km", j.uv(a.x, a.z)[0] / 1000.0);
             }
             com.google.gson.JsonArray sched = new com.google.gson.JsonArray();
             List<String> order = MaglevMenu.scheduleOrder(j, track);
@@ -422,20 +441,50 @@ public final class Announcer {
             o.addProperty("entry", entry);
             out.add(o);
         }
-        return out;
+        java.util.List<com.google.gson.JsonElement> sorted = new java.util.ArrayList<>();
+        out.forEach(sorted::add);
+        sorted.sort(java.util.Comparator.comparingInt(e -> e.getAsJsonObject().get("platform").getAsInt()));
+        com.google.gson.JsonArray byPlatform = new com.google.gson.JsonArray();
+        sorted.forEach(byPlatform::add);
+        return byPlatform;
     }
 
-    /** One upcoming stop of a train: Create station name and seconds from now. */
-    record Stop(String createName, double at) {}
+    /** One upcoming stop of a train: Create station name and seconds from now (boarding: the train is there now). */
+    record Stop(String createName, double at, boolean boarding) {
+        Stop(String createName, double at) { this(createName, at, false); }
+    }
+
+    /** estimated seconds between two chainages: accelerate, cruise, brake, and slow down for every curve on the way */
+    static double travel(BuilderJob j, double u0, double u1) {
+        double v = Math.max(5, MaglevConfig.TOP_SPEED.get()), acc = Math.max(1, MaglevConfig.ACCELERATION.get());
+        double vt = Math.max(14, v * 0.4), d = Math.abs(u1 - u0);
+        double t = d / v + v / acc;
+        for (int i = 0; i + 1 < j.route.legs.size(); i++) {   // curves between the two
+            double c = j.route.legs.get(i).end;
+            if (c > Math.min(u0, u1) && c < Math.max(u0, u1)) {
+                double arc = Math.PI / 2 * 55;   // ~ radius of the middle track
+                t += arc / vt - Route.ARC / v + (v - vt) / acc;
+            }
+        }
+        return t;
+    }
 
     /** The next stops of every autopilot train on the line, per platform: [track] -> list of (train, stops). */
     static Map<Integer, List<List<Stop>>> futureStops(MinecraftServer s) throws Throwable {
+        int now = s.getTickCount();
+        if (futCache != null && now - futAt >= 0 && now - futAt < (MaglevConfig.LITE.get() ? 40 : 10)) return futCache;
+        futCache = computeFutureStops(s);
+        futAt = now;
+        return futCache;
+    }
+
+    private static Map<Integer, List<List<Stop>>> computeFutureStops(MinecraftServer s) throws Throwable {
         init();
         BuilderJob j = BuilderJob.of(s);
         Map<Integer, List<List<Stop>>> out = new HashMap<>();
         double v = Math.max(5, MaglevConfig.TOP_SPEED.get()), acc = Math.max(1, MaglevConfig.ACCELERATION.get());
         int wait = MaglevConfig.STATION_WAIT.get();
-        for (int track = 0; track < BuilderJob.TRACKS; track++) {
+        for (int track = 0; track < j.trackCount(); track++) {
             List<BuilderJob.Station> mains = j.mains(track);
             if (mains.isEmpty()) continue;
             Map<String, Integer> xs = new HashMap<>();
@@ -449,6 +498,17 @@ public final class Announcer {
                 Object rt = runtime.invoke(t);
                 int entry = Math.floorMod((int) currentEntry.invoke(rt), n);
                 Object here = currentStation.invoke(t);
+                // Create learns how long each leg of the schedule really takes (what its own boards use) - prefer that
+                List<?> learned = (List<?>) predTicks.invoke(rt);
+                java.util.function.IntFunction<Double> leg = k -> {
+                    int idx = Math.floorMod(k, n);
+                    Object p = learned != null && idx < learned.size() ? learned.get(idx) : null;
+                    String from = order.get(Math.floorMod(k - 1, n)), to = order.get(idx);
+                    double est = travel(j, xs.getOrDefault(from, 0), xs.getOrDefault(to, 0));
+                    // a learned time is better - unless it's clearly off (e.g. the very first, partial trip)
+                    if (p instanceof Integer ticks && ticks > 40 && ticks / 20.0 > est * 0.6 && ticks / 20.0 < est * 1.8) return ticks / 20.0;
+                    return est;
+                };
                 List<Stop> stops = new java.util.ArrayList<>();
                 double time;
                 int first;
@@ -457,17 +517,20 @@ public final class Announcer {
                     String cur = (String) name.invoke(here);
                     int ci = order.indexOf(cur);
                     first = ci >= 0 ? ci : entry;
-                    stops.add(new Stop(order.get(first), 0));
                     time = Math.max(0, left);
+                    stops.add(new Stop(order.get(first), time, true));   // boarding now: 'at' = when it leaves
                 } else if (String.valueOf(state.invoke(rt)).equals("IN_TRANSIT")) {
                     first = entry;
-                    time = (double) distance.invoke(navigation.invoke(t)) / v + v / acc / 2;
+                    double dist = (double) distance.invoke(navigation.invoke(t));
+                    double whole = leg.apply(first), est = dist / v + v / acc / 2;
+                    int inTransit = (int) ticksInTransit.invoke(rt);
+                    time = whole > 0 && inTransit > 0 ? Math.max(est * 0.5, whole - inTransit / 20.0) : est;   // learned time left, never silly
                     stops.add(new Stop(order.get(first), time));
                     time += wait;
                 } else { first = entry; time = wait / 2.0; stops.add(new Stop(order.get(first), time)); time += wait; }
-                for (int k = first + 1; k <= first + 2 * n; k++) {   // two full round trips ahead
-                    String from = order.get((k - 1) % n), to = order.get(k % n);
-                    time += Math.abs(xs.getOrDefault(to, 0) - xs.getOrDefault(from, 0)) / v + v / acc;
+                for (int k = first + 1; k <= first + 3 * n; k++) {   // three full round trips ahead
+                    String to = order.get(k % n);
+                    time += leg.apply(k);
                     stops.add(new Stop(to, time));
                     time += wait;
                 }
@@ -492,13 +555,16 @@ public final class Announcer {
         Entity car = cce.isInstance(root) ? root : carUnderFoot(p);
         Object myTrain = car != null ? trainOf(car) : null;
         int nearest = 0;
-        double pu = j.frame().u(p.getX(), p.getZ()), pv = j.frame().v(p.getX(), p.getZ());
+        double[] me = j.uv(p.getX(), p.getZ());
+        double pu = me[0], pv = me[1];
         for (int i = 1; i < m0.size(); i++) if (Math.abs(j.su(m0.get(i)) - pu) < Math.abs(j.su(m0.get(nearest)) - pu)) nearest = i;
         BuilderJob.Station from = m0.get(nearest);
         int myPlatform = -1;
-        for (int k = 0; k < BuilderJob.TRACKS; k++) {
-            List<BuilderJob.Station> mk = j.mains(k);
-            if (mk.size() > nearest && Math.abs(pu - j.su(mk.get(nearest))) <= j.trainLen() + 10 && Math.abs(pv - j.sv(mk.get(nearest)) - 0.5) <= 3.5) myPlatform = k;
+        for (int k = 0; k < j.trackCount(); k++) {   // each platform in its own route's coordinates (branches run beside the main line)
+            BuilderJob.Station st = j.stationOn(k, from.name);
+            if (st == null) continue;
+            double[] kuv = j.routeFor(k).uvAny(p.getX(), p.getZ());
+            if (Math.abs(kuv[0] - j.su(st)) <= j.trainLen() + 10 && Math.abs(kuv[1] - j.sv(st) - 0.5) <= 3.5) myPlatform = k;
         }
         String where;
         if (myTrain != null) {
@@ -520,22 +586,24 @@ public final class Announcer {
         com.google.gson.JsonArray deps = new com.google.gson.JsonArray();
         List<double[]> depSort = new java.util.ArrayList<>();
         List<com.google.gson.JsonObject> depRows = new java.util.ArrayList<>();
-        for (int k = 0; k < BuilderJob.TRACKS; k++) {
+        for (int k = 0; k < j.trackCount(); k++) {
             List<BuilderJob.Station> mk = j.mains(k);
-            if (mk.size() <= nearest) continue;
-            String here = mk.get(nearest).createName();
+            BuilderJob.Station hereSt = j.stationOn(k, from.name);
+            if (hereSt == null) continue;
+            String here = hereSt.createName();
             for (List<Stop> train : fut.getOrDefault(k, List.of())) {
                 for (int i = 0; i < train.size() - 1; i++) {
                     if (!train.get(i).createName().equals(here)) continue;
                     // which end is it heading to after this stop?
                     String next = train.get(i + 1).createName();
-                    int nx = mk.stream().filter(st -> st.createName().equals(next)).findFirst().map(j::su).orElse(j.su(mk.get(nearest)));
-                    String dest = nx >= j.su(mk.get(nearest)) ? mk.get(mk.size() - 1).name : mk.get(0).name;
+                    int nx = mk.stream().filter(st -> st.createName().equals(next)).findFirst().map(j::su).orElse(j.su(hereSt));
+                    String dest = nx >= j.su(hereSt) ? mk.get(mk.size() - 1).name : mk.get(0).name;
                     com.google.gson.JsonObject d = new com.google.gson.JsonObject();
                     d.addProperty("platform", k + 1);
                     d.addProperty("kind", BuilderJob.KIND[Math.min(k, BuilderJob.KIND.length - 1)]);
                     d.addProperty("dest", dest);
                     d.addProperty("in", Math.round(train.get(i).at()));
+                    d.addProperty("boarding", train.get(i).boarding());   // there now; 'in' = when it leaves
                     depSort.add(new double[]{train.get(i).at(), depRows.size()});
                     depRows.add(d);
                     break;   // only this train's next call here
@@ -545,23 +613,26 @@ public final class Announcer {
         depSort.sort((a, b) -> Double.compare(a[0], b[0]));
         for (double[] d : depSort) deps.add(depRows.get((int) d[1]));
         o.add("departures", deps);
+        o.addProperty("running", fut.values().stream().mapToInt(List::size).sum());
         // best way to every other station
         com.google.gson.JsonArray routes = new com.google.gson.JsonArray();
-        for (int di = 0; di < m0.size(); di++) {
-            if (di == nearest) continue;
+        List<String> dests = new java.util.ArrayList<>();   // every other stop: main line, then the branch termini
+        for (int k = 0; k < j.trackCount(); k++) for (BuilderJob.Station st : j.mains(k)) if (!st.name.equals(from.name) && !dests.contains(st.name)) dests.add(st.name);
+        for (String destName : dests) {
             double bestArr = Double.MAX_VALUE, bestDep = 0;
             int bestK = -1;
-            for (int k = 0; k < BuilderJob.TRACKS; k++) {
-                List<BuilderJob.Station> mk = j.mains(k);
-                if (mk.size() <= Math.max(di, nearest)) continue;
-                String a = mk.get(nearest).createName(), b = mk.get(di).createName();
+            for (int k = 0; k < j.trackCount(); k++) {
+                BuilderJob.Station sa = j.stationOn(k, from.name), sb = j.stationOn(k, destName);
+                if (sa == null || sb == null) continue;
+                String a = sa.createName(), b = sb.createName();
                 for (List<Stop> train : fut.getOrDefault(k, List.of())) {
                     for (int i = 0; i < train.size(); i++) {
                         if (!train.get(i).createName().equals(a)) continue;
                         for (int q = i + 1; q < train.size(); q++) {
                             if (train.get(q).createName().equals(a)) break;   // came back first: wrong direction
                             if (train.get(q).createName().equals(b)) {
-                                if (train.get(q).at() < bestArr) { bestArr = train.get(q).at(); bestDep = train.get(i).at(); bestK = k; }
+                                double leaves = train.get(i).boarding() ? train.get(i).at() : train.get(i).at() + MaglevConfig.STATION_WAIT.get();
+                                if (train.get(q).at() < bestArr) { bestArr = train.get(q).at(); bestDep = leaves; bestK = k; }
                                 break;
                             }
                         }
@@ -570,7 +641,7 @@ public final class Announcer {
                 }
             }
             com.google.gson.JsonObject r = new com.google.gson.JsonObject();
-            r.addProperty("to", m0.get(di).name);
+            r.addProperty("to", destName);
             if (bestK >= 0) {
                 r.addProperty("platform", bestK + 1);
                 r.addProperty("kind", BuilderJob.KIND[Math.min(bestK, BuilderJob.KIND.length - 1)]);
@@ -588,8 +659,17 @@ public final class Announcer {
             line.add(e);
         }
         o.add("line", line);
+        com.google.gson.JsonArray places = new com.google.gson.JsonArray();   // every stop incl. branch termini (Find, Alerts)
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int k = 0; k < j.trackCount(); k++) for (BuilderJob.Station st : j.mains(k)) if (seen.add(st.name)) {
+            com.google.gson.JsonObject e = new com.google.gson.JsonObject();
+            e.addProperty("name", st.name); e.addProperty("x", st.x); e.addProperty("z", st.z);
+            places.add(e);
+        }
+        o.add("places", places);
         com.google.gson.JsonArray pos = new com.google.gson.JsonArray();
         for (double[] t : trainPositions(s)) {
+            if (t[3] >= BuilderJob.TRACKS) continue;   // the live map shows the main line; branch trains are in the Trains app
             com.google.gson.JsonObject e = new com.google.gson.JsonObject();
             e.addProperty("u", t[0]); e.addProperty("dir", t[1]); e.addProperty("v", t[2]); e.addProperty("platform", (int) t[3] + 1);
             pos.add(e);
@@ -607,7 +687,7 @@ public final class Announcer {
     static String trainLabel(MinecraftServer s, Object t) throws Throwable {
         BuilderJob j = BuilderJob.of(s);
         int k = -1;
-        for (int q = 0; q < BuilderJob.TRACKS && k < 0; q++)
+        for (int q = 0; q < j.trackCount() && k < 0; q++)
             if (!j.mains(q).isEmpty() && onLine(t, j.mains(q).get(0).pos())) k = q;
         if (k < 0) return null;
         String kind = BuilderJob.KIND[Math.min(k, BuilderJob.KIND.length - 1)];
@@ -618,7 +698,9 @@ public final class Announcer {
         Map<String, Integer> u = new HashMap<>();
         for (BuilderJob.Station st : j.mains(k)) u.put(st.createName(), j.su(st));
         int n = order.size();
-        int i = Math.floorMod((int) currentEntry.invoke(rt) + (currentStation.invoke(t) != null ? 1 : 0), n);
+        Object at = currentStation.invoke(t);
+        int ci = at != null ? order.indexOf((String) name.invoke(at)) : -1;
+        int i = ci >= 0 ? (ci + 1) % n : Math.floorMod((int) currentEntry.invoke(rt) + (at != null ? 1 : 0), n);
         int d = Integer.signum(u.getOrDefault(order.get(i), 0) - u.getOrDefault(order.get(Math.floorMod(i - 1, n)), 0));
         for (int step = 0; step < n; step++) {
             int nx = Math.floorMod(i + 1, n);

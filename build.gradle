@@ -3,7 +3,7 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.148'
 }
 
-version = '3.3.0'
+version = '3.4.0'
 group = 'dev.maglevfix'
 base { archivesName = "maglevrail-1.21.1" }
 
@@ -27,3 +27,9 @@ neoForge {
 }
 
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+// the mod's version (shown in-game and used by the updater) always comes from 'version' above
+processResources {
+    inputs.property "version", project.version
+    filesMatching("META-INF/neoforge.mods.toml") { expand version: project.version }
+}

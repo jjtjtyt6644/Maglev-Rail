@@ -27,6 +27,7 @@ public final class MaglevData {
         JsonObject o;
         try { o = Announcer.journey(src.getServer(), p); } catch (Throwable t) { o = new JsonObject(); o.addProperty("where", "Journey planner unavailable"); }
         o.addProperty("mode", "phone");
+        o.addProperty("lite", MaglevConfig.LITE.get());
         try { o.add("stats", stats(src.getServer(), p)); } catch (Throwable ignored) {}
         if (p.connection.hasChannel(MenuPayload.TYPE)) {
             PacketDistributor.sendToPlayer(p, new MenuPayload(o.toString()));
@@ -82,6 +83,7 @@ public final class MaglevData {
         set.addProperty("autoseat", MaglevConfig.AUTOSEAT.get());
         set.addProperty("screens", MaglevConfig.SCREENS.get());
         set.addProperty("protect", MaglevConfig.PROTECT.get());
+        set.addProperty("lite", MaglevConfig.LITE.get());
         o.add("settings", set);
         JsonArray st = new JsonArray();
         int i = 1;
@@ -112,6 +114,11 @@ public final class MaglevData {
         plan.addProperty("km", j.planKm);
         plan.addProperty("stations", j.planStations);
         plan.addProperty("cars", j.planCars);
+        plan.addProperty("curves", j.planCurves);
+        plan.addProperty("branches", j.planBranches);
+        plan.addProperty("lineCars", j.cars);
+        plan.addProperty("maxCars", BuilderJob.maxCarsFor(j.platCars));
+        plan.addProperty("finished", j.isFinished());
         plan.addProperty("dir", j.planDir < 0 ? "facing" : Frame.NAMES[j.planDir]);
         JsonArray names = new JsonArray();
         for (String n : j.planNames) names.add(n);
@@ -125,7 +132,7 @@ public final class MaglevData {
         o.add("plan", plan);
         // stop pattern per platform (schedule editor): [platform][station] = stops there?
         JsonArray pat = new JsonArray();
-        for (int k = 0; k < BuilderJob.TRACKS; k++) {
+        for (int k = 0; k < j.trackCount(); k++) {
             JsonArray row = new JsonArray();
             for (int si = 0; si < j.mains(k).size(); si++) row.add(j.stopsAt(k, si));
             pat.add(row);
@@ -141,6 +148,7 @@ public final class MaglevData {
             JsonArray ts = new JsonArray();
             try {
                 for (double[] t : Announcer.trainPositions(s)) {
+                    if (t[3] >= BuilderJob.TRACKS) continue;   // the route map is the main line
                     JsonObject e = new JsonObject();
                     e.addProperty("x", t[0]); e.addProperty("dir", t[1]); e.addProperty("v", t[2]); e.addProperty("track", t.length > 3 ? (int) t[3] : 0);
                     ts.add(e);

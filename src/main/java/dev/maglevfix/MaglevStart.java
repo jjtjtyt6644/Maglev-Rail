@@ -45,9 +45,13 @@ public final class MaglevStart {
         BuilderJob j = BuilderJob.of(src.getServer());
         notReady = false;
         if (j.mains(0).isEmpty()) { src.sendFailure(Component.literal("No maglev line yet - use /maglev build first.")); return 0; }
+        if (!j.isFinished()) {   // no end station yet = nowhere to turn round; trains wait for the whole line
+            src.sendFailure(Component.literal(j.isRemoving() ? "The line is being removed." : String.format("The line is still being built (%.1f km to go). Trains can start when it says \"Line finished\".", j.toBuild() / 1000.0)));
+            return 0;
+        }
         int ok = 0;
         boolean first = retries == 0;
-        for (int k = 0; k < BuilderJob.TRACKS; k++) ok += startTrack(src, j, k, true);
+        for (int k = 0; k < j.trackCount(); k++) ok += startTrack(src, j, k, true);
         if (notReady && retries < MAX_RETRIES) {   // stations bind to the track a moment after their chunk loads
             retries++;
             retrySrc = src;
@@ -63,7 +67,7 @@ public final class MaglevStart {
         BuilderJob.setAutopilot(src.getServer(), true);
         int n = ok;
         src.sendSuccess(() -> Component.literal(n + " train" + (n == 1 ? "" : "s") + " running! Platform 1 local, platform 2 express"
-                + (BuilderJob.TRACKS > 2 ? ", platform 3 local runs the opposite way (from the far end)." : ".")).withStyle(ChatFormatting.GREEN), true);
+                + ", platform 3 local runs the opposite way" + (j.trackCount() > 3 ? ", platforms 4 and 5 run the left and right branches." : ".")).withStyle(ChatFormatting.GREEN), true);
         return 1;
     }
 
@@ -100,7 +104,7 @@ public final class MaglevStart {
                 // assembling before they're in gives "no controls" - wait (Start retries by itself)
                 int su = j.su(west);
                 boolean[] ready = {true};
-                j.frame().chunks(su - j.trainLen() - 4, su + 4, BuilderJob.DZ * track, BuilderJob.DZ * track + 9,
+                j.route.chunks(su - j.trainLen() - 4, su + 4, BuilderJob.DZ * track, BuilderJob.DZ * track + 9,
                         (cx, cz) -> { if (!lvl.areEntitiesLoaded(net.minecraft.world.level.ChunkPos.asLong(cx, cz))) ready[0] = false; });
                 if (!ready[0]) { notReady = true; if (retries >= MAX_RETRIES) src.sendFailure(Component.literal("Platform " + (track + 1) + ": the train didn't load in time - try Start again.")); return 0; }
                 virt(sbe, "enterAssemblyMode", boolean.class, ServerPlayer.class).invoke(be, (ServerPlayer) null);
@@ -292,7 +296,7 @@ public final class MaglevStart {
      */
     public static int refreshLine(net.minecraft.server.MinecraftServer s, BuilderJob j) {
         int n = 0, deferredAll = 0;
-        for (int k = 0; k < BuilderJob.TRACKS; k++) { n += refreshTrack(s, j, k); deferredAll += lastDeferred; }
+        for (int k = 0; k < j.trackCount(); k++) { n += refreshTrack(s, j, k); deferredAll += lastDeferred; }
         lastDeferred = deferredAll;
         return n;
     }
@@ -408,7 +412,7 @@ public final class MaglevStart {
             Object graph = pub.findGetter(train, "graph", graphCls).invoke(t);
             if (graph == null) continue;
             java.util.Collection<?> pts = (java.util.Collection<?>) virt(graphCls, "getPoints", java.util.Collection.class, ept).invoke(graph, stationType);
-            for (int k = 0; k < BuilderJob.TRACKS; k++) {
+            for (int k = 0; k < j.trackCount(); k++) {
                 java.util.List<BuilderJob.Station> mk = j.mains(k);
                 if (mk.isEmpty()) continue;
                 BlockPos w = mk.get(0).pos();
@@ -516,6 +520,39 @@ public final class MaglevStart {
             src.sendFailure(Component.literal("Couldn't change the trains: " + ex));
             return 0;
         }
+    }
+
+    /** New train length on a finished line: delete the trains, move the stops, put new trains at the first station. */
+    public static int resize(CommandSourceStack src, int cars) {
+        BuilderJob j = BuilderJob.of(src.getServer());
+        if (!j.isFinished()) { src.sendFailure(Component.literal("Wait until the line is finished.")); return 0; }
+        int max = BuilderJob.maxCarsFor(j.platCars);
+        if (cars > max) { src.sendFailure(Component.literal("The platforms on this line fit up to " + max + " cars. For longer trains, remove the line and build it with more cars.")); return 0; }
+        try { deleteTrains(src.getServer()); } catch (Throwable ex) { src.sendFailure(Component.literal("Couldn't remove the old trains: " + ex)); return 0; }
+        String err = BuilderJob.resize(src.getServer(), cars);
+        if (err != null) { src.sendFailure(Component.literal(err)); return 0; }
+        src.sendSuccess(() -> Component.literal("New " + cars + "-car trains are waiting at " + j.mains(0).get(0).name + ". Press Start to send them off.").withStyle(ChatFormatting.GREEN), true);
+        return 1;
+    }
+
+    /** delete every train on this line (loaded carriages too); returns how many */
+    static int deleteTrains(net.minecraft.server.MinecraftServer s) throws Throwable {
+        Class<?> train = Class.forName(P + "content.trains.entity.Train");
+        Class<?> cce = Class.forName(P + "content.trains.entity.CarriageContraptionEntity");
+        Class<?> carriageCls = Class.forName(P + "content.trains.entity.Carriage");
+        MethodHandles.Lookup pub = MethodHandles.publicLookup();
+        MethodHandle getCarriage = pub.findVirtual(cce, "getCarriage", MethodType.methodType(carriageCls));
+        MethodHandle carTrain = pub.findGetter(carriageCls, "train", train);
+        java.util.Set<Object> mine = new java.util.HashSet<>();
+        for (Object[] tk : lineTrains(s)) mine.add(tk[0]);
+        for (Entity e : s.overworld().getAllEntities()) {   // carriages that are loaded right now
+            if (!cce.isInstance(e)) continue;
+            Object c = getCarriage.invoke(e);
+            if (c != null && mine.contains(carTrain.invoke(c))) e.discard();
+        }
+        for (Object t : mine) pub.findSetter(train, "invalid", boolean.class).invoke(t, true);   // Create drops invalid trains
+        BuilderJob.setAutopilot(s, false);
+        return mine.size();
     }
 
     /** Remove the line: delete its trains, then BuilderJob clears the blocks piece by piece. */

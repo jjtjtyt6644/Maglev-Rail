@@ -23,15 +23,16 @@ public final class LineChecker {
     private final ServerLevel level;
     private final Block track;
     private final BuilderJob job;
-    private final Frame f;
+    private final Route r;
     private final int y, v, startU;   // y relative to the line, v = which track we walk
     private int dir = 1, u, missing, gapStart = Integer.MIN_VALUE, repaired, ahead, behind;
 
     private LineChecker(CommandSourceStack src, ServerLevel level, Block track, BuilderJob job, BlockPos start) {
-        this.src = src; this.level = level; this.track = track; this.job = job; this.f = job.frame();
-        this.y = start.getY() - f.oy();
-        this.v = (int) Math.floor(f.v(start.getX() + 0.5, start.getZ() + 0.5));
-        this.startU = (int) Math.floor(f.u(start.getX() + 0.5, start.getZ() + 0.5));
+        this.src = src; this.level = level; this.track = track; this.job = job; this.r = job.route;
+        this.y = start.getY() - r.oy;
+        double[] uv = job.uv(start.getX() + 0.5, start.getZ() + 0.5);
+        this.v = (int) Math.floor(uv[1]);
+        this.startU = (int) Math.floor(uv[0]);
         this.u = startU;
     }
 
@@ -65,7 +66,13 @@ public final class LineChecker {
     private boolean step() {
         job.sweepU(src.getServer(), level, Math.min(u, u + dir * PER_TICK), Math.max(u, u + dir * PER_TICK));
         for (int i = 0; i < PER_TICK; i++) {
-            BlockPos p = f.at(u, y, v);
+            int c = r.cornerAt(u);
+            if (c >= 0) {   // curves are Create bezier track (no blocks in between): jump over the corner
+                u = dir > 0 ? r.legs.get(c + 1).shift : r.legs.get(c).end - 1;
+                missing = 0; gapStart = Integer.MIN_VALUE;
+                continue;
+            }
+            BlockPos p = r.at(u, y, v);
             level.getChunk(p);   // load/generate if needed
             if (level.getBlockState(p).is(track)) {
                 if (gapStart != Integer.MIN_VALUE) {   // a hole between two pieces of track: rebuild it
@@ -91,8 +98,8 @@ public final class LineChecker {
     private void repair(int from, int to) {
         // re-run the guideway piece builder at the hole, in the line's own direction
         for (int su = from; su <= to; su += 32) {
-            f.chunks(su - 2, su + 34, -2, BuilderJob.DZ * BuilderJob.TRACKS + 4, (cx, cz) -> level.getChunk(cx, cz));
-            Placer.run(src.getServer(), level, f, "segment", su, 0, 0);
+            r.chunks(su - 2, su + 34, -2, BuilderJob.DZ * BuilderJob.TRACKS + 4, (cx, cz) -> level.getChunk(cx, cz));
+            job.place(src.getServer(), level, "segment", su, 0, 0);
         }
         repaired++;
     }

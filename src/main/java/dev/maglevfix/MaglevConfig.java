@@ -11,7 +11,7 @@ public final class MaglevConfig {
     public static final ModConfigSpec.DoubleValue MANUAL_SPEED;
     public static final ModConfigSpec.IntValue STATION_WAIT;
     public static final ModConfigSpec.ConfigValue<String> COLOUR;
-    public static final ModConfigSpec.BooleanValue SOUNDS, AUTOSEAT, SCREENS, GIVE_PHONE, PROTECT;
+    public static final ModConfigSpec.BooleanValue SOUNDS, AUTOSEAT, SCREENS, GIVE_PHONE, PROTECT, LITE;
     public static final ModConfigSpec.IntValue MAX_KM;
     public static final java.util.List<String> SCHEMES = java.util.List.of("classic", "scarlet", "emerald", "sunset", "midnight");
 
@@ -31,11 +31,12 @@ public final class MaglevConfig {
         COLOUR = b.comment("Colour scheme for NEW trains: classic, scarlet, emerald, sunset, midnight")
                 .define("trainColour", "classic", o -> o instanceof String str && SCHEMES.contains(str));
         SOUNDS = b.comment("Maglev hum, door chimes and arrival/departure sounds").define("sounds", true);
+        LITE = b.comment("Lite mode: screens, boards and the phone update less often (less CPU on big servers / slow PCs)").define("liteMode", false);
         PROTECT = b.comment("Explosions (creepers, TNT, ghasts, withers) and block-breaking mobs can't damage the maglev line").define("protectLine", true);
         AUTOSEAT = b.comment("Sit standing riders down when an autopilot train goes faster than 30 b/s").define("autoSeat", true);
         SCREENS = b.comment("Passenger-information screens (on the train and on platforms)").define("screens", true);
         GIVE_PHONE = b.comment("Give every player a Maglev Phone (journey planner) the first time they join").define("givePhone", true);
-        MAX_KM = b.comment("Server limit: longest line (km) the planner allows").defineInRange("maxLineKm", 64, 1, 64);
+        MAX_KM = b.comment("Server limit: longest line (km) the planner allows").defineInRange("maxLineKm", 256, 1, 256);
         SPEC = b.build();
     }
 

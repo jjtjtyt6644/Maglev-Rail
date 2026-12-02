@@ -701,17 +701,11 @@ setblock ~232 ~2 ~27 alexscaves:magnetic_light[facing=up]
 setblock ~248 ~2 ~21 alexscaves:magnetic_light[facing=up]
 setblock ~248 ~2 ~27 alexscaves:magnetic_light[facing=up]
 fill ~8 ~0 ~1 ~71 ~8 ~2 air
-fill ~72 ~0 ~1 ~135 ~8 ~2 air
-fill ~136 ~0 ~1 ~199 ~8 ~2 air
-fill ~200 ~0 ~1 ~232 ~8 ~2 air
+fill ~72 ~0 ~1 ~95 ~8 ~2 air
 fill ~8 ~-1 ~1 ~71 ~1 ~2 minecraft:smooth_quartz
-fill ~72 ~-1 ~1 ~135 ~1 ~2 minecraft:smooth_quartz
-fill ~136 ~-1 ~1 ~199 ~1 ~2 minecraft:smooth_quartz
-fill ~200 ~-1 ~1 ~232 ~1 ~2 minecraft:smooth_quartz
+fill ~72 ~-1 ~1 ~95 ~1 ~2 minecraft:smooth_quartz
 fill ~8 ~1 ~3 ~71 ~1 ~3 minecraft:yellow_concrete
-fill ~72 ~1 ~3 ~135 ~1 ~3 minecraft:yellow_concrete
-fill ~136 ~1 ~3 ~199 ~1 ~3 minecraft:yellow_concrete
-fill ~200 ~1 ~3 ~232 ~1 ~3 minecraft:yellow_concrete
+fill ~72 ~1 ~3 ~95 ~1 ~3 minecraft:yellow_concrete
 setblock ~8 ~6 ~2 alexscaves:magnetic_light[facing=down]
 fill ~12 ~2 ~1 ~12 ~6 ~1 minecraft:quartz_pillar
 setblock ~12 ~4 ~2 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"1"','"LOCAL"','""']}}
@@ -741,72 +735,16 @@ fill ~84 ~2 ~1 ~84 ~6 ~1 minecraft:quartz_pillar
 setblock ~88 ~6 ~2 alexscaves:magnetic_light[facing=down]
 fill ~92 ~2 ~1 ~92 ~6 ~1 minecraft:quartz_pillar
 setblock ~92 ~4 ~2 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"1"','"LOCAL"','""']}}
-setblock ~96 ~6 ~2 alexscaves:magnetic_light[facing=down]
-fill ~100 ~2 ~1 ~100 ~6 ~1 minecraft:quartz_pillar
-setblock ~104 ~6 ~2 alexscaves:magnetic_light[facing=down]
-setblock ~104 ~6 ~1 maglevfix:departure_board[facing=east]
-fill ~108 ~2 ~1 ~108 ~6 ~1 minecraft:quartz_pillar
-setblock ~108 ~4 ~2 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"1"','"LOCAL"','""']}}
-setblock ~112 ~6 ~2 alexscaves:magnetic_light[facing=down]
-fill ~116 ~2 ~1 ~116 ~6 ~1 minecraft:quartz_pillar
-setblock ~120 ~6 ~2 alexscaves:magnetic_light[facing=down]
-fill ~124 ~2 ~1 ~124 ~6 ~1 minecraft:quartz_pillar
-setblock ~124 ~4 ~2 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"1"','"LOCAL"','""']}}
-setblock ~128 ~6 ~2 alexscaves:magnetic_light[facing=down]
-fill ~132 ~2 ~1 ~132 ~6 ~1 minecraft:quartz_pillar
-setblock ~136 ~6 ~2 alexscaves:magnetic_light[facing=down]
-fill ~140 ~2 ~1 ~140 ~6 ~1 minecraft:quartz_pillar
-setblock ~140 ~4 ~2 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"1"','"LOCAL"','""']}}
-setblock ~144 ~6 ~2 alexscaves:magnetic_light[facing=down]
-fill ~148 ~2 ~1 ~148 ~6 ~1 minecraft:quartz_pillar
-setblock ~152 ~6 ~2 alexscaves:magnetic_light[facing=down]
-fill ~156 ~2 ~1 ~156 ~6 ~1 minecraft:quartz_pillar
-setblock ~156 ~4 ~2 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"1"','"LOCAL"','""']}}
-setblock ~160 ~6 ~2 alexscaves:magnetic_light[facing=down]
-fill ~164 ~2 ~1 ~164 ~6 ~1 minecraft:quartz_pillar
-setblock ~168 ~6 ~2 alexscaves:magnetic_light[facing=down]
-setblock ~168 ~6 ~1 maglevfix:departure_board[facing=east]
-fill ~172 ~2 ~1 ~172 ~6 ~1 minecraft:quartz_pillar
-setblock ~172 ~4 ~2 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"1"','"LOCAL"','""']}}
-setblock ~176 ~6 ~2 alexscaves:magnetic_light[facing=down]
-fill ~180 ~2 ~1 ~180 ~6 ~1 minecraft:quartz_pillar
-setblock ~184 ~6 ~2 alexscaves:magnetic_light[facing=down]
-fill ~188 ~2 ~1 ~188 ~6 ~1 minecraft:quartz_pillar
-setblock ~188 ~4 ~2 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"1"','"LOCAL"','""']}}
-setblock ~192 ~6 ~2 alexscaves:magnetic_light[facing=down]
-fill ~196 ~2 ~1 ~196 ~6 ~1 minecraft:quartz_pillar
-setblock ~200 ~6 ~2 alexscaves:magnetic_light[facing=down]
-fill ~204 ~2 ~1 ~204 ~6 ~1 minecraft:quartz_pillar
-setblock ~204 ~4 ~2 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"1"','"LOCAL"','""']}}
-setblock ~208 ~6 ~2 alexscaves:magnetic_light[facing=down]
-fill ~212 ~2 ~1 ~212 ~6 ~1 minecraft:quartz_pillar
-setblock ~216 ~6 ~2 alexscaves:magnetic_light[facing=down]
-fill ~220 ~2 ~1 ~220 ~6 ~1 minecraft:quartz_pillar
-setblock ~220 ~4 ~2 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"1"','"LOCAL"','""']}}
-setblock ~224 ~6 ~2 alexscaves:magnetic_light[facing=down]
-fill ~228 ~2 ~1 ~228 ~6 ~1 minecraft:quartz_pillar
-setblock ~232 ~6 ~2 alexscaves:magnetic_light[facing=down]
-setblock ~232 ~6 ~1 maglevfix:departure_board[facing=east]
 fill ~8 ~7 ~1 ~71 ~7 ~3 minecraft:smooth_quartz_slab[type=bottom]
-fill ~72 ~7 ~1 ~135 ~7 ~3 minecraft:smooth_quartz_slab[type=bottom]
-fill ~136 ~7 ~1 ~199 ~7 ~3 minecraft:smooth_quartz_slab[type=bottom]
-fill ~200 ~7 ~1 ~232 ~7 ~3 minecraft:smooth_quartz_slab[type=bottom]
+fill ~72 ~7 ~1 ~95 ~7 ~3 minecraft:smooth_quartz_slab[type=bottom]
 fill ~8 ~7 ~2 ~71 ~7 ~2 minecraft:light_blue_stained_glass
-fill ~72 ~7 ~2 ~135 ~7 ~2 minecraft:light_blue_stained_glass
-fill ~136 ~7 ~2 ~199 ~7 ~2 minecraft:light_blue_stained_glass
-fill ~200 ~7 ~2 ~232 ~7 ~2 minecraft:light_blue_stained_glass
+fill ~72 ~7 ~2 ~95 ~7 ~2 minecraft:light_blue_stained_glass
 fill ~8 ~0 ~10 ~71 ~8 ~11 air
-fill ~72 ~0 ~10 ~135 ~8 ~11 air
-fill ~136 ~0 ~10 ~199 ~8 ~11 air
-fill ~200 ~0 ~10 ~232 ~8 ~11 air
+fill ~72 ~0 ~10 ~95 ~8 ~11 air
 fill ~8 ~-1 ~10 ~71 ~1 ~11 minecraft:smooth_quartz
-fill ~72 ~-1 ~10 ~135 ~1 ~11 minecraft:smooth_quartz
-fill ~136 ~-1 ~10 ~199 ~1 ~11 minecraft:smooth_quartz
-fill ~200 ~-1 ~10 ~232 ~1 ~11 minecraft:smooth_quartz
+fill ~72 ~-1 ~10 ~95 ~1 ~11 minecraft:smooth_quartz
 fill ~8 ~1 ~12 ~71 ~1 ~12 minecraft:yellow_concrete
-fill ~72 ~1 ~12 ~135 ~1 ~12 minecraft:yellow_concrete
-fill ~136 ~1 ~12 ~199 ~1 ~12 minecraft:yellow_concrete
-fill ~200 ~1 ~12 ~232 ~1 ~12 minecraft:yellow_concrete
+fill ~72 ~1 ~12 ~95 ~1 ~12 minecraft:yellow_concrete
 setblock ~8 ~6 ~11 alexscaves:magnetic_light[facing=down]
 fill ~12 ~2 ~10 ~12 ~6 ~10 minecraft:quartz_pillar
 setblock ~12 ~4 ~11 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"2"','"EXPRESS"','""']}}
@@ -836,72 +774,16 @@ fill ~84 ~2 ~10 ~84 ~6 ~10 minecraft:quartz_pillar
 setblock ~88 ~6 ~11 alexscaves:magnetic_light[facing=down]
 fill ~92 ~2 ~10 ~92 ~6 ~10 minecraft:quartz_pillar
 setblock ~92 ~4 ~11 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"2"','"EXPRESS"','""']}}
-setblock ~96 ~6 ~11 alexscaves:magnetic_light[facing=down]
-fill ~100 ~2 ~10 ~100 ~6 ~10 minecraft:quartz_pillar
-setblock ~104 ~6 ~11 alexscaves:magnetic_light[facing=down]
-setblock ~104 ~6 ~10 maglevfix:departure_board[facing=east]
-fill ~108 ~2 ~10 ~108 ~6 ~10 minecraft:quartz_pillar
-setblock ~108 ~4 ~11 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"2"','"EXPRESS"','""']}}
-setblock ~112 ~6 ~11 alexscaves:magnetic_light[facing=down]
-fill ~116 ~2 ~10 ~116 ~6 ~10 minecraft:quartz_pillar
-setblock ~120 ~6 ~11 alexscaves:magnetic_light[facing=down]
-fill ~124 ~2 ~10 ~124 ~6 ~10 minecraft:quartz_pillar
-setblock ~124 ~4 ~11 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"2"','"EXPRESS"','""']}}
-setblock ~128 ~6 ~11 alexscaves:magnetic_light[facing=down]
-fill ~132 ~2 ~10 ~132 ~6 ~10 minecraft:quartz_pillar
-setblock ~136 ~6 ~11 alexscaves:magnetic_light[facing=down]
-fill ~140 ~2 ~10 ~140 ~6 ~10 minecraft:quartz_pillar
-setblock ~140 ~4 ~11 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"2"','"EXPRESS"','""']}}
-setblock ~144 ~6 ~11 alexscaves:magnetic_light[facing=down]
-fill ~148 ~2 ~10 ~148 ~6 ~10 minecraft:quartz_pillar
-setblock ~152 ~6 ~11 alexscaves:magnetic_light[facing=down]
-fill ~156 ~2 ~10 ~156 ~6 ~10 minecraft:quartz_pillar
-setblock ~156 ~4 ~11 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"2"','"EXPRESS"','""']}}
-setblock ~160 ~6 ~11 alexscaves:magnetic_light[facing=down]
-fill ~164 ~2 ~10 ~164 ~6 ~10 minecraft:quartz_pillar
-setblock ~168 ~6 ~11 alexscaves:magnetic_light[facing=down]
-setblock ~168 ~6 ~10 maglevfix:departure_board[facing=east]
-fill ~172 ~2 ~10 ~172 ~6 ~10 minecraft:quartz_pillar
-setblock ~172 ~4 ~11 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"2"','"EXPRESS"','""']}}
-setblock ~176 ~6 ~11 alexscaves:magnetic_light[facing=down]
-fill ~180 ~2 ~10 ~180 ~6 ~10 minecraft:quartz_pillar
-setblock ~184 ~6 ~11 alexscaves:magnetic_light[facing=down]
-fill ~188 ~2 ~10 ~188 ~6 ~10 minecraft:quartz_pillar
-setblock ~188 ~4 ~11 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"2"','"EXPRESS"','""']}}
-setblock ~192 ~6 ~11 alexscaves:magnetic_light[facing=down]
-fill ~196 ~2 ~10 ~196 ~6 ~10 minecraft:quartz_pillar
-setblock ~200 ~6 ~11 alexscaves:magnetic_light[facing=down]
-fill ~204 ~2 ~10 ~204 ~6 ~10 minecraft:quartz_pillar
-setblock ~204 ~4 ~11 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"2"','"EXPRESS"','""']}}
-setblock ~208 ~6 ~11 alexscaves:magnetic_light[facing=down]
-fill ~212 ~2 ~10 ~212 ~6 ~10 minecraft:quartz_pillar
-setblock ~216 ~6 ~11 alexscaves:magnetic_light[facing=down]
-fill ~220 ~2 ~10 ~220 ~6 ~10 minecraft:quartz_pillar
-setblock ~220 ~4 ~11 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"2"','"EXPRESS"','""']}}
-setblock ~224 ~6 ~11 alexscaves:magnetic_light[facing=down]
-fill ~228 ~2 ~10 ~228 ~6 ~10 minecraft:quartz_pillar
-setblock ~232 ~6 ~11 alexscaves:magnetic_light[facing=down]
-setblock ~232 ~6 ~10 maglevfix:departure_board[facing=east]
 fill ~8 ~7 ~10 ~71 ~7 ~12 minecraft:smooth_quartz_slab[type=bottom]
-fill ~72 ~7 ~10 ~135 ~7 ~12 minecraft:smooth_quartz_slab[type=bottom]
-fill ~136 ~7 ~10 ~199 ~7 ~12 minecraft:smooth_quartz_slab[type=bottom]
-fill ~200 ~7 ~10 ~232 ~7 ~12 minecraft:smooth_quartz_slab[type=bottom]
+fill ~72 ~7 ~10 ~95 ~7 ~12 minecraft:smooth_quartz_slab[type=bottom]
 fill ~8 ~7 ~11 ~71 ~7 ~11 minecraft:light_blue_stained_glass
-fill ~72 ~7 ~11 ~135 ~7 ~11 minecraft:light_blue_stained_glass
-fill ~136 ~7 ~11 ~199 ~7 ~11 minecraft:light_blue_stained_glass
-fill ~200 ~7 ~11 ~232 ~7 ~11 minecraft:light_blue_stained_glass
+fill ~72 ~7 ~11 ~95 ~7 ~11 minecraft:light_blue_stained_glass
 fill ~8 ~0 ~19 ~71 ~8 ~20 air
-fill ~72 ~0 ~19 ~135 ~8 ~20 air
-fill ~136 ~0 ~19 ~199 ~8 ~20 air
-fill ~200 ~0 ~19 ~232 ~8 ~20 air
+fill ~72 ~0 ~19 ~95 ~8 ~20 air
 fill ~8 ~-1 ~19 ~71 ~1 ~20 minecraft:smooth_quartz
-fill ~72 ~-1 ~19 ~135 ~1 ~20 minecraft:smooth_quartz
-fill ~136 ~-1 ~19 ~199 ~1 ~20 minecraft:smooth_quartz
-fill ~200 ~-1 ~19 ~232 ~1 ~20 minecraft:smooth_quartz
+fill ~72 ~-1 ~19 ~95 ~1 ~20 minecraft:smooth_quartz
 fill ~8 ~1 ~21 ~71 ~1 ~21 minecraft:yellow_concrete
-fill ~72 ~1 ~21 ~135 ~1 ~21 minecraft:yellow_concrete
-fill ~136 ~1 ~21 ~199 ~1 ~21 minecraft:yellow_concrete
-fill ~200 ~1 ~21 ~232 ~1 ~21 minecraft:yellow_concrete
+fill ~72 ~1 ~21 ~95 ~1 ~21 minecraft:yellow_concrete
 setblock ~8 ~6 ~20 alexscaves:magnetic_light[facing=down]
 fill ~12 ~2 ~19 ~12 ~6 ~19 minecraft:quartz_pillar
 setblock ~12 ~4 ~20 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"3"','"LOCAL"','""']}}
@@ -931,66 +813,15 @@ fill ~84 ~2 ~19 ~84 ~6 ~19 minecraft:quartz_pillar
 setblock ~88 ~6 ~20 alexscaves:magnetic_light[facing=down]
 fill ~92 ~2 ~19 ~92 ~6 ~19 minecraft:quartz_pillar
 setblock ~92 ~4 ~20 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"3"','"LOCAL"','""']}}
-setblock ~96 ~6 ~20 alexscaves:magnetic_light[facing=down]
-fill ~100 ~2 ~19 ~100 ~6 ~19 minecraft:quartz_pillar
-setblock ~104 ~6 ~20 alexscaves:magnetic_light[facing=down]
-setblock ~104 ~6 ~19 maglevfix:departure_board[facing=east]
-fill ~108 ~2 ~19 ~108 ~6 ~19 minecraft:quartz_pillar
-setblock ~108 ~4 ~20 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"3"','"LOCAL"','""']}}
-setblock ~112 ~6 ~20 alexscaves:magnetic_light[facing=down]
-fill ~116 ~2 ~19 ~116 ~6 ~19 minecraft:quartz_pillar
-setblock ~120 ~6 ~20 alexscaves:magnetic_light[facing=down]
-fill ~124 ~2 ~19 ~124 ~6 ~19 minecraft:quartz_pillar
-setblock ~124 ~4 ~20 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"3"','"LOCAL"','""']}}
-setblock ~128 ~6 ~20 alexscaves:magnetic_light[facing=down]
-fill ~132 ~2 ~19 ~132 ~6 ~19 minecraft:quartz_pillar
-setblock ~136 ~6 ~20 alexscaves:magnetic_light[facing=down]
-fill ~140 ~2 ~19 ~140 ~6 ~19 minecraft:quartz_pillar
-setblock ~140 ~4 ~20 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"3"','"LOCAL"','""']}}
-setblock ~144 ~6 ~20 alexscaves:magnetic_light[facing=down]
-fill ~148 ~2 ~19 ~148 ~6 ~19 minecraft:quartz_pillar
-setblock ~152 ~6 ~20 alexscaves:magnetic_light[facing=down]
-fill ~156 ~2 ~19 ~156 ~6 ~19 minecraft:quartz_pillar
-setblock ~156 ~4 ~20 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"3"','"LOCAL"','""']}}
-setblock ~160 ~6 ~20 alexscaves:magnetic_light[facing=down]
-fill ~164 ~2 ~19 ~164 ~6 ~19 minecraft:quartz_pillar
-setblock ~168 ~6 ~20 alexscaves:magnetic_light[facing=down]
-setblock ~168 ~6 ~19 maglevfix:departure_board[facing=east]
-fill ~172 ~2 ~19 ~172 ~6 ~19 minecraft:quartz_pillar
-setblock ~172 ~4 ~20 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"3"','"LOCAL"','""']}}
-setblock ~176 ~6 ~20 alexscaves:magnetic_light[facing=down]
-fill ~180 ~2 ~19 ~180 ~6 ~19 minecraft:quartz_pillar
-setblock ~184 ~6 ~20 alexscaves:magnetic_light[facing=down]
-fill ~188 ~2 ~19 ~188 ~6 ~19 minecraft:quartz_pillar
-setblock ~188 ~4 ~20 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"3"','"LOCAL"','""']}}
-setblock ~192 ~6 ~20 alexscaves:magnetic_light[facing=down]
-fill ~196 ~2 ~19 ~196 ~6 ~19 minecraft:quartz_pillar
-setblock ~200 ~6 ~20 alexscaves:magnetic_light[facing=down]
-fill ~204 ~2 ~19 ~204 ~6 ~19 minecraft:quartz_pillar
-setblock ~204 ~4 ~20 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"3"','"LOCAL"','""']}}
-setblock ~208 ~6 ~20 alexscaves:magnetic_light[facing=down]
-fill ~212 ~2 ~19 ~212 ~6 ~19 minecraft:quartz_pillar
-setblock ~216 ~6 ~20 alexscaves:magnetic_light[facing=down]
-fill ~220 ~2 ~19 ~220 ~6 ~19 minecraft:quartz_pillar
-setblock ~220 ~4 ~20 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"3"','"LOCAL"','""']}}
-setblock ~224 ~6 ~20 alexscaves:magnetic_light[facing=down]
-fill ~228 ~2 ~19 ~228 ~6 ~19 minecraft:quartz_pillar
-setblock ~232 ~6 ~20 alexscaves:magnetic_light[facing=down]
-setblock ~232 ~6 ~19 maglevfix:departure_board[facing=east]
 fill ~8 ~7 ~19 ~71 ~7 ~21 minecraft:smooth_quartz_slab[type=bottom]
-fill ~72 ~7 ~19 ~135 ~7 ~21 minecraft:smooth_quartz_slab[type=bottom]
-fill ~136 ~7 ~19 ~199 ~7 ~21 minecraft:smooth_quartz_slab[type=bottom]
-fill ~200 ~7 ~19 ~232 ~7 ~21 minecraft:smooth_quartz_slab[type=bottom]
+fill ~72 ~7 ~19 ~95 ~7 ~21 minecraft:smooth_quartz_slab[type=bottom]
 fill ~8 ~7 ~20 ~71 ~7 ~20 minecraft:light_blue_stained_glass
-fill ~72 ~7 ~20 ~135 ~7 ~20 minecraft:light_blue_stained_glass
-fill ~136 ~7 ~20 ~199 ~7 ~20 minecraft:light_blue_stained_glass
-fill ~200 ~7 ~20 ~232 ~7 ~20 minecraft:light_blue_stained_glass
+fill ~72 ~7 ~20 ~95 ~7 ~20 minecraft:light_blue_stained_glass
 setblock ~6 ~0 ~1 minecraft:smooth_quartz_stairs[facing=east]
 setblock ~6 ~0 ~2 minecraft:smooth_quartz_stairs[facing=east]
 fill ~7 ~0 ~1 ~7 ~0 ~2 minecraft:smooth_quartz
 setblock ~7 ~1 ~1 minecraft:smooth_quartz_stairs[facing=east]
 setblock ~7 ~1 ~2 minecraft:smooth_quartz_stairs[facing=east]
-setblock ~8 ~2 ~2 minecraft:oak_sign[rotation=4]{front_text:{messages:['""','"MAGLEV WEST"','""','""']}}
 fill ~10 ~6 ~1 ~19 ~9 ~27 air
 fill ~11 ~6 ~1 ~12 ~6 ~27 minecraft:smooth_quartz
 fill ~10 ~7 ~1 ~10 ~7 ~27 minecraft:white_stained_glass_pane

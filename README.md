@@ -36,6 +36,12 @@
   - a **5-wide bullet train of 2 to 8 cars** (4 cars = 121 blocks) styled after Japan's L0 Series: a long tapered nose, floor-to-ceiling windows, a glass roof strip and two seat rows
   - an **elevated U-shaped guideway** with alternating blue/red magnet coils, glowing guide strips and piers
   - **8 km built automatically**, with terrain loaded first so no piece is ever skipped. It keeps going after a restart.
+- 🚉 **Maglev Interchange - 5 trains**: `/maglev build` makes the first station an interchange with **5 platforms**: 3 main-line tracks straight ahead (local, express, local) plus a **branch curving left** (platform 4) and a **branch curving right** (platform 5), each with its own train and terminus. Switch branches off in the Build tab for a 3-track line
+- ↪️ **Curves**: optional left/right bends on the main line between stations (real Create curved track + a curved guideway)
+- 🔢 **Any number of stations**: `/maglev build <stations>` (default 5) - the line gets longer to fit them
+- 🎯 **Trains stop centred** on shorter platforms in both directions (no more long walks to find the train)
+- 🚦 **Start waits** until the whole line is built; change the train length of a running line from the Build tab
+- 🪶 **Lite mode** (Settings): screens, boards and the phone update less often on slow PCs / big servers
 - 🚃 **Train length 2–8 cars**: pick it in the Build tab; platforms grow to fit, and the mod raises Create's 128-block assembly limit so long trains work
 - 💥 **Explosion-proof line**: creepers, TNT, ghasts and withers can't damage the guideway, piers or stations (switch in Settings)
 - 🧭 **Build in any direction**: east, south, west, north, or the way you face (Build tab arrow button or `/maglev plan dir`)

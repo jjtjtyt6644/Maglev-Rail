@@ -23,7 +23,11 @@ public class PhoneScreen extends Screen {
             TEXT = 0xFFE9EDF3, MUTED = 0xFF8D95A6, DIM = 0xFF5A6273, ACCENT = 0xFF3FA9FF, OK = 0xFF4CD787, EXP = 0xFFFF7A7A, WARN = 0xFFFFC23D;
     private static final int LOCK = -1, HOME = 0, JOURNEYS = 1, MAP = 2, TRAINS = 3, FIND = 4, ALERTS = 5, STATS = 6, WEATHER = 7, SETTINGS = 8;
     private static final String[] APPS = {"Journeys", "Live Map", "Trains", "Find", "Alerts", "Stats", "Weather", "Settings"};
-    private static final String[] GLYPH = {"⇄", "◉", "▶", "➤", "♪", "★", "☀", "⚙"};
+    /** short names under the home-screen icons (the full name is on the app's title bar) */
+    private static final String[] SHORT = {"Trips", "Map", "Trains", "Find", "Alerts", "Stats", "Weather", "Settings"};
+    private static final String[] DESC = {"Departures from here + plan a trip", "Where every train is right now", "Every train and its next stops",
+            "Compass to any station", "Wake me at my stop", "Your rides + achievements", "Time, weather, moon", "Wallpaper, clock, sounds"};
+    private static final String[] GLYPH = {"⇄", "≡", "▶", "➤", "♪", "★", "☀", "⚙"};
     private static final int[] TINT = {0xFF2F7CF6, 0xFF14A38B, 0xFF7B5CF0, 0xFFF08A24, 0xFFE5484D, 0xFFE0B22E, 0xFF3BB0E8, 0xFF6B7280};
     private static final int[][] WALLS = {{0xFF0B1A33, 0xFF04060B}, {0xFF2A0F3A, 0xFF07040B}, {0xFF0C2B24, 0xFF030806}, {0xFF33180B, 0xFF0A0503}, {0xFF1C1F26, 0xFF08090C}};
 
@@ -56,10 +60,12 @@ public class PhoneScreen extends Screen {
         if (!deps.isEmpty()) {
             JsonObject r = deps.get(0).getAsJsonObject();
             long in = r.get("in").getAsLong();
-            String key = r.get("platform").getAsInt() + r.get("dest").getAsString();
-            if (in <= 60 && !key.equals(bannerKey)) {
+            boolean boarding = r.has("boarding") && r.get("boarding").getAsBoolean();
+            String key = r.get("platform").getAsInt() + r.get("dest").getAsString() + (boarding ? "b" : "a");
+            if ((boarding || in <= 45) && !key.equals(bannerKey)) {
                 bannerKey = key;
-                banner = "P" + r.get("platform").getAsInt() + " " + r.get("kind").getAsString() + " to " + r.get("dest").getAsString() + (in < 20 ? " is here" : " in " + clock(in));
+                banner = "P" + r.get("platform").getAsInt() + " " + r.get("kind").getAsString() + " to " + r.get("dest").getAsString()
+                        + (boarding ? " - boarding, leaves in " + secs(in) : " - arrives in " + secs(in));
                 bannerAt = System.currentTimeMillis();
                 if (clicks && minecraft != null) minecraft.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance
                         .forUI(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_BELL.value(), 1.8f, 0.35f));
@@ -72,7 +78,8 @@ public class PhoneScreen extends Screen {
 
     @Override
     public void tick() {
-        if (System.currentTimeMillis() - lastRefresh > 2000 && minecraft != null && minecraft.player != null) {
+        boolean lite = d.has("lite") && d.get("lite").getAsBoolean();
+        if (System.currentTimeMillis() - lastRefresh > (lite ? 5000 : 2000) && minecraft != null && minecraft.player != null) {
             lastRefresh = System.currentTimeMillis();
             minecraft.player.connection.sendCommand("maglev phone");
         }
@@ -142,12 +149,16 @@ public class PhoneScreen extends Screen {
     private static JsonArray arr(JsonObject o, String k) { return o.has(k) && o.get(k).isJsonArray() ? o.getAsJsonArray(k) : new JsonArray(); }
     private static String str(JsonObject o, String k) { return o.has(k) ? o.get(k).getAsString() : ""; }
     private static String clock(long sec) { return sec < 20 ? "now" : sec / 60 + ":" + String.format("%02d", sec % 60); }
+    /** "45 s" / "2 min" - for sentences */
+    private static String secs(long s) { return s < 90 ? Math.max(0, s) + " s" : Math.round(s / 60.0) + " min"; }
+
+    private boolean running() { return !d.has("running") || d.get("running").getAsInt() > 0; }
 
     private void pill(GuiGraphics g, int x, int y, int platform, String kind) {
-        boolean exp = kind.equalsIgnoreCase("express");
+        boolean exp = kind.equalsIgnoreCase("express"), br = kind.equalsIgnoreCase("branch");
         String t = "P" + platform;
-        rr(g, x, y, 18, 12, 4, exp ? 0xFF4A1C22 : 0xFF143A26);
-        g.drawString(font, t, x + (18 - font.width(t)) / 2, y + 2, exp ? EXP : OK, false);
+        rr(g, x, y, 18, 12, 4, exp ? 0xFF4A1C22 : br ? 0xFF2E2150 : 0xFF143A26);
+        g.drawString(font, t, x + (18 - font.width(t)) / 2, y + 2, exp ? EXP : br ? 0xFFC3A8FF : OK, false);
     }
 
     private void go(int to) {
@@ -219,8 +230,9 @@ public class PhoneScreen extends Screen {
             rr(g, sx + 2, top, sw - 4, bot - top, 10, 0xE00A0C11);
             text(g, "‹", sx + 10, top + 6, ACCENT);
             text(g, APPS[app - 1], sx + 20, top + 6, TEXT);
+            Fit.text(g, font, DESC[app - 1], sx + 10, top + 18, sw - 20, DIM);
             click(sx + 2, top, 70, 18, () -> go(HOME));
-            int bodyTop = top + 22;
+            int bodyTop = top + 32;
             int view = bot - 4 - bodyTop;
             int max = Math.max(0, contentH - view);
             scroll[app] = Math.max(0, Math.min(max, scroll[app]));
@@ -308,7 +320,8 @@ public class PhoneScreen extends Screen {
     }
 
     private String depLine(JsonObject r) {
-        return "P" + r.get("platform").getAsInt() + " " + r.get("kind").getAsString() + " to " + r.get("dest").getAsString() + "  ·  " + clock(r.get("in").getAsLong());
+        boolean b = r.has("boarding") && r.get("boarding").getAsBoolean();
+        return "P" + r.get("platform").getAsInt() + " to " + r.get("dest").getAsString() + "  ·  " + (b ? "boarding, leaves " + secs(r.get("in").getAsLong()) : "in " + secs(r.get("in").getAsLong()));
     }
 
     private void home(GuiGraphics g, int mx, int my, int sx, int top, int sw, int bot) {
@@ -333,7 +346,9 @@ public class PhoneScreen extends Screen {
             rr(g, cx, cy + (in ? -1 : 0), 30, 30, 9, in ? mixc(c, 0xFFFFFFFF, 0.15f) : c);
             big(g, GLYPH[i], cx + 15, cy + 8 + (in ? -1 : 0), 1.6f, 0xFFFFFFFF);
             String l = APPS[i];
-            centre(g, font.width(l) > cell ? font.plainSubstrByWidth(l, cell) : l, cx + 15, cy + 34, TEXT);
+            l = SHORT[i];
+            float ls = Math.min(1f, (cell - 2) / (float) font.width(l));   // shrink a long name rather than cut it
+            big(g, l, cx + 15, cy + 34, ls, TEXT);
             final int to = i + 1;
             click(cx - 4, cy - 2, 38, 44, () -> go(to));
             if (i == ALERTS - 1 && !alert.isEmpty()) { rr(g, cx + 24, cy - 3, 9, 9, 4, EXP); }
@@ -374,48 +389,51 @@ public class PhoneScreen extends Screen {
             Fit.text(g, font, "From " + str(d, "station"), x, y, w, MUTED);
             y += 12;
             JsonArray deps = arr(d, "departures");
-            if (deps.isEmpty()) { text(g, "No trains running.", x, y, DIM); return y + 10; }
+            if (deps.isEmpty()) return para(g, running() ? "No train is due here in the next few trips." : "No trains are running yet. An operator starts them with Start in the Maglev menu (N).", x, y, w, DIM);
             for (JsonElement e : deps) {
                 JsonObject r = e.getAsJsonObject();
-                rr(g, x, y, w, 26, 8, CARD);
-                pill(g, x + 5, y + 7, r.get("platform").getAsInt(), r.get("kind").getAsString());
+                boolean b = r.has("boarding") && r.get("boarding").getAsBoolean();
                 long in = r.get("in").getAsLong();
-                String due = clock(in);
-                right(g, due, x + w - 6, y + 5, in < 20 ? WARN : TEXT);
-                Fit.text(g, font, r.get("dest").getAsString(), x + 28, y + 5, w - 40 - font.width(due), TEXT);
-                text(g, r.get("kind").getAsString() + " · platform " + r.get("platform").getAsInt(), x + 28, y + 15, DIM);
-                y += 29;
+                rr(g, x, y, w, 28, 8, b ? 0xF0143A26 : CARD);
+                pill(g, x + 5, y + 8, r.get("platform").getAsInt(), r.get("kind").getAsString());
+                String due = b ? "leaves " + Math.max(0, in) / 60 + ":" + String.format("%02d", Math.max(0, in) % 60) : in < 20 ? "arriving" : "in " + clock(in);
+                right(g, due, x + w - 6, y + 5, b ? OK : in < 45 ? WARN : TEXT);
+                Fit.text(g, font, "to " + r.get("dest").getAsString(), x + 28, y + 5, w - 44 - font.width(due), TEXT);
+                text(g, b ? "Boarding now on platform " + r.get("platform").getAsInt() : r.get("kind").getAsString() + " · platform " + r.get("platform").getAsInt(), x + 28, y + 16, b ? OK : DIM);
+                y += 31;
             }
-            return y;
+            return para(g, "Times update every 2 s and get better after each trip.", x, y + 2, w, DIM);
         }
-        Fit.text(g, font, "Where to?  (tap for details)", x, y, w, MUTED);
+        Fit.text(g, font, "Where to?  Tap one to set a stop alert", x, y, w, MUTED);
         y += 12;
         JsonArray rs = arr(d, "routes");
         String alert = str(d, "alert");
         for (int i = 0; i < rs.size(); i++) {
             JsonObject r = rs.get(i).getAsJsonObject();
             boolean open = sel == i, has = r.has("platform");
-            int h = open ? (has ? 62 : 34) : 20;
+            int h = has ? (open ? 48 : 32) : (open ? 34 : 20);
             boolean in = mx >= x && my >= y && mx < x + w && my < y + h;
             rr(g, x, y, w, h, 8, open || in ? CARD_HI : CARD);
             String to = r.get("to").getAsString();
-            Fit.text(g, font, "→ " + to, x + 6, y + 6, w - 64, TEXT);
-            String t = has ? "arr " + clock(r.get("arrives").getAsLong()) : "no train";
-            right(g, t, x + w - 6, y + 6, has ? MUTED : DIM);
+            String t = has ? "arrive " + clock(r.get("arrives").getAsLong()) : running() ? "-" : "no trains";
+            Fit.text(g, font, "→ " + to, x + 6, y + 5, w - 18 - font.width(t), TEXT);
+            right(g, t, x + w - 6, y + 5, has ? TEXT : DIM);
             final int idx = i;
-            click(x, y, w, 20, () -> sel = sel == idx ? -1 : idx);
-            if (open && has) {
-                pill(g, x + 6, y + 20, r.get("platform").getAsInt(), r.get("kind").getAsString());
-                Fit.text(g, font, "Platform " + r.get("platform").getAsInt() + " · " + r.get("kind").getAsString(), x + 28, y + 22, w - 34, ACCENT);
-                long ride = r.get("arrives").getAsLong() - r.get("leaves").getAsLong();
-                Fit.text(g, font, "Leaves " + clock(r.get("leaves").getAsLong()) + " · ride " + Math.max(1, ride / 60) + " min", x + 6, y + 34, w - 12, MUTED);
-                boolean set = alert.equals(to);
-                int bw = w - 12;
-                rr(g, x + 6, y + 45, bw, 13, 6, set ? 0xFF4A1C22 : 0xFF0B3A66);
-                centre(g, set ? "Cancel stop alert" : "♪ Wake me at " + to, x + 6 + bw / 2, y + 48, set ? EXP : ACCENT);
-                click(x + 6, y + 45, bw, 13, () -> send(set ? "maglev alert off" : "maglev alert " + to));
+            click(x, y, w, h, () -> sel = sel == idx ? -1 : idx);
+            if (has) {   // always say how: which platform / train, when it leaves, how long
+                long leaves = r.get("leaves").getAsLong(), ride = r.get("arrives").getAsLong() - leaves;
+                pill(g, x + 6, y + 17, r.get("platform").getAsInt(), r.get("kind").getAsString());
+                Fit.text(g, font, r.get("kind").getAsString() + " · leaves " + (leaves < 20 ? "now" : "in " + clock(leaves)) + " · " + Math.max(1, Math.round(ride / 60.0)) + " min ride",
+                        x + 28, y + 19, w - 34, leaves < 60 ? WARN : MUTED);
+                if (open) {
+                    boolean set = alert.equals(to);
+                    int bw = w - 12;
+                    rr(g, x + 6, y + 32, bw, 13, 6, set ? 0xFF4A1C22 : 0xFF0B3A66);
+                    centre(g, set ? "Cancel stop alert" : "♪ Wake me at " + to, x + 6 + bw / 2, y + 35, set ? EXP : ACCENT);
+                    click(x + 6, y + 32, bw, 13, () -> send(set ? "maglev alert off" : "maglev alert " + to));
+                }
             } else if (open) {
-                text(g, "No direct train right now.", x + 6, y + 21, DIM);
+                text(g, running() ? "No train predicted yet - try again soon." : "No trains running yet.", x + 6, y + 21, DIM);
             }
             y += h + 4;
         }
@@ -460,7 +478,6 @@ public class PhoneScreen extends Screen {
         if (d.has("onLine") && d.get("onLine").getAsBoolean()) {
             int my = (int) py.applyAsDouble(d.get("me").getAsDouble());
             rr(g, lx - 4, my - 4, 9, 9, 4, WARN);
-            text(g, "you", lx - 30 + 8, my - 4, WARN);
         }
         y = y1 + 16;
         text(g, "■", x, y, ACCENT); text(g, "local", x + 9, y, MUTED);
@@ -481,7 +498,8 @@ public class PhoneScreen extends Screen {
             rr(g, x, y, w, h, 8, open ? CARD_HI : CARD);
             pill(g, x + 5, y + 5, t.get("platform").getAsInt(), t.get("kind").getAsString());
             String title = t.has("label") ? t.get("label").getAsString() : "Train " + (i + 1);
-            Fit.text(g, font, title, x + 28, y + 6, w - 70, TEXT);
+            String kmh = t.get("kmh").getAsLong() + " km/h";
+            Fit.text(g, font, title.replaceFirst("^P[0-9]+ ", ""), x + 28, y + 6, w - 40 - font.width(kmh), TEXT);   // the pill already says P1/P2/P3
             right(g, t.get("kmh").getAsLong() + " km/h", x + w - 6, y + 6, MUTED);
             Fit.text(g, font, t.get("state").getAsString(), x + 6, y + 21, w - 12, t.get("ok").getAsBoolean() ? MUTED : WARN);
             if (open) {
@@ -500,7 +518,7 @@ public class PhoneScreen extends Screen {
 
     /** compass to a station: arrow turns with you */
     private int find(GuiGraphics g, int mx, int my, int x, int y, int w) {
-        JsonArray line = arr(d, "line");
+        JsonArray line = d.has("places") ? arr(d, "places") : arr(d, "line");
         if (line.isEmpty() || minecraft == null || minecraft.player == null) { text(g, "No stations yet.", x, y, DIM); return y + 10; }
         var pl = minecraft.player;
         int best = 0;
@@ -558,7 +576,7 @@ public class PhoneScreen extends Screen {
         }
         y += 46;
         y = para(g, "Ride without watching: pick your stop and the phone warns you one stop before and when you arrive.", x, y, w, MUTED) + 6;
-        for (JsonElement e : arr(d, "line")) {
+        for (JsonElement e : d.has("places") ? arr(d, "places") : arr(d, "line")) {
             String n = e.getAsJsonObject().get("name").getAsString();
             boolean on = n.equals(alert);
             rr(g, x, y, w, 18, 8, on ? 0xFF3A2A0B : CARD);
