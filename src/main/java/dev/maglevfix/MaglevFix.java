@@ -44,6 +44,7 @@ public class MaglevFix {
         NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.tick.ServerTickEvent.Post.class, LineChecker::tick);
         NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.tick.ServerTickEvent.Post.class, BuilderJob::tick);
         NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.tick.ServerTickEvent.Post.class, Announcer::tick);
+        NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.tick.ServerTickEvent.Post.class, Planner::tick);
         NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class, e -> MaglevCommands.register(e.getDispatcher()));
         NeoForge.EVENT_BUS.addListener(ServerStartedEvent.class, e -> {
             if (MaglevConfig.BOOST.get()) CreateSpeed.apply(MaglevConfig.TOP_SPEED.get(), MaglevConfig.ACCELERATION.get(), MaglevConfig.MANUAL_SPEED.get());

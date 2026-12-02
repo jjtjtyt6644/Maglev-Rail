@@ -24,7 +24,7 @@ public final class BuilderJob extends SavedData {
     public static final int SECTION = 256;   // the start station section built by place.mcfunction (gen_maglev.py SECTION)
     private static final int STATION_X = 107, STATION_DY = 1, STATION_DZ = 2;
     static final int STATION_X_OFFSET = STATION_X, TRAIN_LEN = 121;   // start station block, relative to /maglev build spot
-    private static final int STOP_EVERY = 2048, STOP_HALF = 128;                 // a stop every 2 km, 256-block platform
+    private static final int STOP_HALF = 128;                                    // 256-block platform at every stop
     private static final String[] NAMES = {"Azure Junction", "Scarlet Pass", "Lodestone", "Flux Valley", "Neodymium Heights",
             "Galena Park", "Tesla Point", "Ferrous Falls", "Polarity Bay", "Magnetar", "Coil Harbour", "Levitas"};
     public static final int TOTAL = 8192;
@@ -44,6 +44,43 @@ public final class BuilderJob extends SavedData {
     /** stations along the line, west to east */
     final java.util.List<Station> stations = new java.util.ArrayList<>();
     private int nextName;
+    // ---- the plan (set in the Plan tab before building) ----
+    int planKm = 8, planStations = 5;
+    final java.util.List<String> planNames = new java.util.ArrayList<>(java.util.List.of(
+            "Maglev West", "Azure Junction", "Scarlet Pass", "Lodestone", "Maglev East"));
+    /** for the line being built: total length after the start section, spacing of stops, end station name */
+    private int total = TOTAL, stopEvery = 2048;
+    private String endName = "Maglev East";
+
+    /** default names for stations 1..n (first/last = the line ends) */
+    private static String defaultName(int i, int n) {
+        if (i == 0) return "Maglev West";
+        if (i == n - 1) return "Maglev East";
+        return i - 1 < NAMES.length ? NAMES[i - 1] : "Maglev Stop " + i;
+    }
+
+    /** keep planNames the same length as planStations */
+    void fixPlan() {
+        planStations = Math.max(2, Math.min(12, planStations));
+        planKm = Math.max(1, Math.min(64, planKm));
+        while (planNames.size() < planStations) planNames.add(planNames.size() - 1, defaultName(planNames.size() - 1, planStations));
+        while (planNames.size() > planStations) planNames.remove(planNames.size() - 2);
+    }
+
+    /** Built length after the start section, and the stop spacing, for the current plan. null = impossible plan. */
+    int[] planGeometry() {
+        int len = Math.max(SEG * 16, (planKm * 1000 - SECTION) / SEG * SEG);
+        int gaps = planStations - 1;
+        int every = gaps <= 1 ? len + SEG : Math.max(SEG, Math.round((len + SECTION) / (float) gaps / SEG) * SEG);
+        if (gaps > 1 && every < STOP_HALF * 2 + 256) return null;   // stations would overlap
+        return new int[]{len, every};
+    }
+
+    public static String planError(MinecraftServer s) {
+        BuilderJob j = get(s);
+        j.fixPlan();
+        return j.planGeometry() == null ? "Too many stations for " + j.planKm + " km - add length or remove stations (min ~0.6 km between stations)." : null;
+    }
     /** stations or stop time changed: trains on autopilot need the new schedule */
     private boolean scheduleDirty;
     /** chunks kept loaded for a while (e.g. around a freshly assembled train, so its conductors register) */
@@ -133,7 +170,9 @@ public final class BuilderJob extends SavedData {
     }
 
     private String nextName() {
-        String n = nextName < NAMES.length ? NAMES[nextName] : "Maglev Stop " + (nextName + 1);
+        // middle stations come from the plan (index 1..n-2); after that (extending the line) the default list
+        int i = nextName + 1;
+        String n = i < planNames.size() - 1 ? planNames.get(i) : (nextName < NAMES.length ? NAMES[nextName] : "Maglev Stop " + (nextName + 1));
         nextName++;
         return n;
     }
@@ -151,9 +190,14 @@ public final class BuilderJob extends SavedData {
         j.ox = origin.getX(); j.oy = origin.getY(); j.oz = origin.getZ();
         j.x = j.ox + SECTION; j.y = j.oy; j.z = j.oz;
         j.left = 0; j.built = 0; j.hasLine = true; j.nextName = 0;
+        j.fixPlan();
+        int[] geo = j.planGeometry();
+        if (geo == null) geo = new int[]{TOTAL, 2048};
+        j.total = geo[0]; j.stopEvery = geo[1];
+        j.endName = j.planNames.get(j.planNames.size() - 1);
         j.phase = 1; j.prepTicks = 0;
         j.stations.clear();
-        j.addStop("Maglev West", origin.getX() + STATION_X, origin.getY() + STATION_DY, origin.getZ() + STATION_DZ);
+        j.addStop(j.planNames.get(0), origin.getX() + STATION_X, origin.getY() + STATION_DY, origin.getZ() + STATION_DZ);
         j.setDirty();
         broadcast(src.getServer(), "Loading the terrain for the station... (a few seconds)", ChatFormatting.GRAY);
     }
@@ -164,7 +208,7 @@ public final class BuilderJob extends SavedData {
         j.left += MORE;
         // the old end station becomes a normal stop; the new end will be the new 'Maglev East'
         String renamed = null;
-        for (Station st : j.stations) if (st.name.equals("Maglev East")) {
+        for (Station st : j.stations) if (st.name.equals(j.endName)) {
             if (renamed == null) renamed = j.nextName();
             st.name = renamed; st.named = false;
         }
@@ -275,9 +319,10 @@ public final class BuilderJob extends SavedData {
                 lvl.setChunkForced(cx, cz, false);
         sweep(s, lvl, ox - 4, ox + SECTION, oy, oz);
         sweepStartIn = 3;
-        phase = 0; left = TOTAL;
+        phase = 0; left = total;
         setDirty();
-        broadcast(s, "Station + train built! Laying " + TOTAL + " blocks of guideway east... (you can ride while it builds)", ChatFormatting.WHITE);
+        broadcast(s, "Station + trains built! Laying " + String.format("%.1f", (total + SECTION) / 1000.0) + " km of line east with "
+                + planStations + " stations... (you can ride while it builds)", ChatFormatting.WHITE);
         s.getPlayerList().broadcastSystemMessage(Component.literal("  Next: right-click the station block in the platform floor -> Assemble Train. ")
                 .withStyle(ChatFormatting.GRAY).append(MaglevMenu.button("[Menu]", "/maglev", "Open the Maglev menu")), false);
     }
@@ -301,8 +346,10 @@ public final class BuilderJob extends SavedData {
 
     /** Is this piece (starting 'b' blocks after the start section) part of a mid-line stop's platform? */
     private boolean inStopZone(int b) {
-        int m = Math.round(b / (float) STOP_EVERY) * STOP_EVERY;
-        return m > 0 && b >= m - STOP_HALF && b < m + STOP_HALF && left - (m - b) > STOP_EVERY / 2;
+        // stops are counted from the start station: k * stopEvery from x0 = the line's origin
+        int off = SECTION;   // built=0 is at origin + SECTION
+        int m = Math.round((b + off) / (float) stopEvery) * stopEvery - off;
+        return m > 0 && b >= m - STOP_HALF && b < m + STOP_HALF && left - (m - b) > stopEvery / 2;
     }
 
     private ServerLevel level(MinecraftServer s) {
@@ -321,7 +368,7 @@ public final class BuilderJob extends SavedData {
             for (int cz = (z - 1) >> 4; cz <= (z + Z_SPAN) >> 4; cz++)
                 lvl.getChunk(cx, cz);
         run(s, lvl, left <= TERMINAL || inStopZone(built) ? "function maglevtrain:segment_terminal" : "function maglevtrain:segment");
-        if (built > 0 && built % STOP_EVERY == 0 && inStopZone(built)) {      // a stop: station right at this piece's start
+        if (built > 0 && (built + SECTION) % stopEvery == 0 && inStopZone(built)) {      // a stop: station right at this piece's start
             String name = nextName();
             for (int k = 0; k < TRACKS; k++)
                 run(s, lvl, "setblock ~ ~1 ~" + (2 + DZ * k) + " create:track_station{TargetTrack:[I;0,-1,4],TargetDirection:0b}");
@@ -340,10 +387,10 @@ public final class BuilderJob extends SavedData {
         if (left <= 0) {
             left = 0;
             run(s, lvl, "function maglevtrain:finish");
-            addStop("Maglev East", x - 20, y + 1, z + 2);
+            addStop(endName, x - 20, y + 1, z + 2);
             runAt(s, lvl, x - 150, "function maglevtrain:bridge");
             release(s);
-            broadcast(s, "Line finished: " + (built + SECTION) + " blocks, " + stations.stream().filter(st -> !st.twin).count() + " stations (named automatically).", ChatFormatting.GREEN);
+            broadcast(s, "Line finished: " + (built + SECTION) + " blocks, " + mains(0).size() + " stations, " + TRACKS + " platforms each.", ChatFormatting.GREEN);
             s.getPlayerList().broadcastSystemMessage(Component.literal("  ").append(MaglevMenu.button("[Get Autopilot]", "/maglev autopilot", "Schedule that stops at every station")), false);
         }
         setDirty();
@@ -398,6 +445,11 @@ public final class BuilderJob extends SavedData {
         }
         tag.put("Stations", list);
         tag.putBoolean("V3", true);
+        tag.putInt("PlanKm", planKm); tag.putInt("PlanStations", planStations);
+        net.minecraft.nbt.ListTag pn = new net.minecraft.nbt.ListTag();
+        for (String n : planNames) pn.add(net.minecraft.nbt.StringTag.valueOf(n));
+        tag.put("PlanNames", pn);
+        tag.putInt("Total", total); tag.putInt("StopEvery", stopEvery); tag.putString("EndName", endName);
         return tag;
     }
 
@@ -417,6 +469,13 @@ public final class BuilderJob extends SavedData {
             j.stations.add(st);
         }
         // lines built before 2.9: Create still has the old names (no " P1" suffix) - rename them once
+        if (tag.contains("PlanKm")) {
+            j.planKm = tag.getInt("PlanKm"); j.planStations = tag.getInt("PlanStations");
+            j.planNames.clear();
+            for (net.minecraft.nbt.Tag t0 : tag.getList("PlanNames", net.minecraft.nbt.Tag.TAG_STRING)) j.planNames.add(t0.getAsString());
+            j.total = tag.getInt("Total"); j.stopEvery = tag.getInt("StopEvery"); j.endName = tag.getString("EndName");
+            j.fixPlan();
+        }
         if (!tag.getBoolean("V3")) { for (Station st : j.stations) st.named = false; j.setDirty(); }
         // lines built before 2.2.2 have one-way stations only: give every stop its opposite-direction twin
         if (j.stations.stream().noneMatch(st -> st.twin)) {

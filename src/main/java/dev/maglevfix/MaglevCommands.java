@@ -92,8 +92,11 @@ public final class MaglevCommands {
                         })))
                 .then(Commands.literal("autopilot").executes(c -> MaglevMenu.autopilot(c.getSource())))
                 .then(Commands.literal("start").executes(c -> MaglevStart.run(c.getSource())))
+                .then(Planner.command())
                 .then(Commands.literal("status").executes(c -> MaglevStart.status(c.getSource())))
                 .then(Commands.literal("build").executes(c -> {
+                    String err = BuilderJob.planError(c.getSource().getServer());
+                    if (err != null) { c.getSource().sendFailure(Component.literal(err)); return 0; }
                     BuilderJob.start(c.getSource(), net.minecraft.core.BlockPos.containing(c.getSource().getPosition()));
                     return 1;
                 }))

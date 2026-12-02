@@ -79,6 +79,22 @@ public final class MaglevData {
         JsonArray trains = new JsonArray();
         for (String l : MaglevStart.statusLines(s)) trains.add(l);
         o.add("trains", trains);
+        try { o.add("trainList", Announcer.trainList(s)); } catch (Throwable ignored) { o.add("trainList", new JsonArray()); }
+        // the plan (Plan tab)
+        JsonObject plan = new JsonObject();
+        j.fixPlan();
+        plan.addProperty("km", j.planKm);
+        plan.addProperty("stations", j.planStations);
+        JsonArray names = new JsonArray();
+        for (String n : j.planNames) names.add(n);
+        plan.add("names", names);
+        int[] xs = Planner.stationOffsets(j);
+        JsonArray at = new JsonArray();
+        for (int x : xs) at.add(x / 1000.0);
+        plan.add("at", at);
+        String err = BuilderJob.planError(s);
+        plan.addProperty("error", err == null ? "" : err);
+        o.add("plan", plan);
         // route map: line extent, stations, trains
         JsonObject map = new JsonObject();
         if (j.hasLine()) {

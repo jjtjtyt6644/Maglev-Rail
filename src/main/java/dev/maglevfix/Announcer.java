@@ -329,6 +329,58 @@ public final class Announcer {
         return out;
     }
 
+    /** Trains list for the window: one JSON object per train on this line (platform, type, state, schedule). */
+    static com.google.gson.JsonArray trainList(MinecraftServer s) throws Throwable {
+        init();
+        com.google.gson.JsonArray out = new com.google.gson.JsonArray();
+        BuilderJob j = BuilderJob.of(s);
+        List<BlockPos> wests = new java.util.ArrayList<>();
+        for (int k = 0; k < BuilderJob.TRACKS; k++) wests.add(j.mains(k).isEmpty() ? null : j.mains(k).get(0).pos());
+        Class<?> carriageCls = Class.forName(P + "content.trains.entity.Carriage");
+        Class<?> tp = Class.forName(P + "content.trains.entity.TravellingPoint");
+        Class<?> graphCls = Class.forName(P + "content.trains.graph.TrackGraph");
+        MethodHandle carriages = MethodHandles.publicLookup().findGetter(trainCls, "carriages", List.class);
+        MethodHandle lead = MethodHandles.publicLookup().findVirtual(carriageCls, "getLeadingPoint", MethodType.methodType(tp));
+        MethodHandle pos = MethodHandles.publicLookup().findVirtual(tp, "getPosition", MethodType.methodType(Vec3.class, graphCls));
+        int westX = j.mains(0).isEmpty() ? 0 : j.mains(0).get(0).x;
+        for (Object t : ((Map<?, ?>) trainsGetter.invoke(railwaysGetter.invoke())).values()) {
+            int track = -1;
+            for (int k = 0; k < wests.size(); k++) if (onLine(t, wests.get(k))) { track = k; break; }
+            if (track < 0) continue;
+            com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+            o.addProperty("platform", track + 1);
+            o.addProperty("kind", BuilderJob.KIND[Math.min(track, BuilderJob.KIND.length - 1)]);
+            double v = Math.abs((double) speed.invoke(t)) * 20;
+            o.addProperty("kmh", Math.round(v * 3.6));
+            Object rt = runtime.invoke(t);
+            boolean auto = getSchedule.invoke(rt) != null;
+            boolean isPaused = auto && (boolean) paused.invoke(rt);
+            Object here = currentStation.invoke(t);
+            Object dest = destination.invoke(navigation.invoke(t));
+            String st;
+            if (!auto) st = "Manual (no autopilot)";
+            else if (isPaused) st = "Paused - someone is driving";
+            else if (here != null) { int left = departsIn(t); st = "At " + disp(name.invoke(here)) + (left >= 0 ? " - leaves in " + left + " s" : ""); }
+            else if (dest != null) st = "To " + disp(name.invoke(dest)) + " - " + km((double) distance.invoke(navigation.invoke(t))) + " to go";
+            else st = "Waiting";
+            o.addProperty("state", st);
+            o.addProperty("ok", auto && !isPaused);
+            List<?> cars = (List<?>) carriages.invoke(t);
+            if (!cars.isEmpty()) {
+                Vec3 a = (Vec3) pos.invoke(lead.invoke(cars.get(0)), graphGetter.invoke(t));
+                o.addProperty("km", (a.x - westX) / 1000.0);
+            }
+            com.google.gson.JsonArray sched = new com.google.gson.JsonArray();
+            List<String> order = MaglevMenu.scheduleOrder(j, track);
+            int entry = auto && !order.isEmpty() ? Math.floorMod((int) currentEntry.invoke(rt), order.size()) : -1;
+            for (String n : order) sched.add(disp(n));
+            o.add("schedule", sched);
+            o.addProperty("entry", entry);
+            out.add(o);
+        }
+        return out;
+    }
+
     // ------------------------------------------------------------------ helpers
     /** Seconds until a train standing at a station leaves (stop time minus time waited), or -1 if unknown. */
     @SuppressWarnings("unchecked")
