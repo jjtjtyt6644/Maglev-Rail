@@ -62,7 +62,7 @@ public final class RideStats extends SavedData {
         unlock(p, st, "km_100", st.distance >= 100_000);
         unlock(p, st, "stations_3", st.visited.size() >= 3);
         unlock(p, st, "rides_25", st.rides >= 25);
-        List<String> all = BuilderJob.of(s).stations.stream().filter(x -> !x.twin).map(x -> x.name).toList();
+        List<String> all = BuilderJob.of(s).mains(0).stream().map(x -> x.name).toList();
         unlock(p, st, "all_stations", all.size() >= 2 && st.visited.containsAll(all));
     }
 

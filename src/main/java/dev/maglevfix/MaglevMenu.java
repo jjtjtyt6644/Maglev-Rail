@@ -73,7 +73,7 @@ public final class MaglevMenu {
     /** Gives a schedule visiting every station west -> east -> west. */
     public static int autopilot(CommandSourceStack src) {
         BuilderJob j = BuilderJob.of(src.getServer());
-        java.util.List<BuilderJob.Station> mains = j.stations.stream().filter(st -> !st.twin).toList();
+        java.util.List<BuilderJob.Station> mains = j.mains(0);
         if (mains.size() < 2) {
             src.sendFailure(Component.literal("Need at least 2 stations - build the line first (it adds stations as it goes)."));
             return 0;
@@ -87,8 +87,10 @@ public final class MaglevMenu {
     }
 
     /** Schedule SNBT: every station west -> east -> back, waiting the configured time at each. */
-    static String scheduleSnbt(BuilderJob j) {
-        java.util.List<String> order = scheduleOrder(j);
+    static String scheduleSnbt(BuilderJob j) { return scheduleSnbt(j, 0); }
+
+    static String scheduleSnbt(BuilderJob j, int track) {
+        java.util.List<String> order = scheduleOrder(j, track);
         StringBuilder sb = new StringBuilder("{Entries:[");
         for (int i = 0; i < order.size(); i++) {
             if (i > 0) sb.append(',');
@@ -99,13 +101,18 @@ public final class MaglevMenu {
         return sb.toString();
     }
 
-    /** Stop order: every station west -> east -> back west, starting with the stop AFTER Maglev West. */
-    static java.util.List<String> scheduleOrder(BuilderJob j) {
-        java.util.List<BuilderJob.Station> mains = j.stations.stream().filter(st -> !st.twin).toList();
+    static java.util.List<String> scheduleOrder(BuilderJob j) { return scheduleOrder(j, 0); }
+
+    /** Stop order for a platform's train: west -> east -> back, starting with the stop AFTER Maglev West.
+     *  The express (platform 2) only stops at the ends and every other station in between. */
+    static java.util.List<String> scheduleOrder(BuilderJob j, int track) {
+        java.util.List<BuilderJob.Station> all = j.mains(track);
+        java.util.List<BuilderJob.Station> mains = new java.util.ArrayList<>();
+        for (int i = 0; i < all.size(); i++)
+            if (track != 1 || i == 0 || i == all.size() - 1 || i % 2 == 0) mains.add(all.get(i));
         java.util.List<String> order = new java.util.ArrayList<>();
-        for (BuilderJob.Station st : mains) order.add(st.name);
-        for (int i = mains.size() - 2; i >= 1; i--) order.add(mains.get(i).name);
-        // start with the NEXT stop: Create can't path to the station the train is already standing at
+        for (BuilderJob.Station st : mains) order.add(st.createName());
+        for (int i = mains.size() - 2; i >= 1; i--) order.add(mains.get(i).createName());
         if (order.size() > 1) order.add(order.remove(0));
         return order;
     }

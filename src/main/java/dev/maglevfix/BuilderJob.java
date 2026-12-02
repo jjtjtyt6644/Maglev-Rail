@@ -29,13 +29,17 @@ public final class BuilderJob extends SavedData {
             "Galena Park", "Tesla Point", "Ferrous Falls", "Polarity Bay", "Magnetar", "Coil Harbour", "Levitas"};
     public static final int TOTAL = 8192;
     public static final int MORE = 4096;
-    private static final int SEG = 32, TERMINAL = 160, AHEAD = 96, Z_SPAN = 12, INTERVAL = 10;
+    private static final int SEG = 32, TERMINAL = 160, AHEAD = 96, Z_SPAN = 30, INTERVAL = 10;
+    /** platforms/tracks per line (gen_maglev.py TRACKS / DZ): 1 = local, 2 = express, 3 = local (staggered) */
+    public static final int TRACKS = 3, DZ = 9;
+    public static final String[] KIND = {"Local", "Express", "Local"};
 
     private String dim = Level.OVERWORLD.location().toString();
     private int x, y, z, left, built;
     /** 1 = waiting for the start section's terrain to load before placing station + train */
     private int phase, prepTicks, ox, oy, oz;
-    private int sweepStartIn;   // a couple more sweeps of the station section, for items that pop off late
+    private int sweepStartIn;
+    private int staggerTrack = -1, staggerAt;   // platform whose train gets its schedule later (spacing trains out)   // a couple more sweeps of the station section, for items that pop off late
     private boolean hasLine;
     /** stations along the line, west to east */
     final java.util.List<Station> stations = new java.util.ArrayList<>();
@@ -46,6 +50,12 @@ public final class BuilderJob extends SavedData {
     private final java.util.Map<Long, Integer> tempForced = new java.util.HashMap<>();
 
     /** Keep the chunks of x0..x1 (around the line at z) loaded for 'ticks' ticks. */
+    public static void staggerStart(MinecraftServer s, int track, int seconds) {
+        BuilderJob j = get(s);
+        j.staggerTrack = track;
+        j.staggerAt = s.getTickCount() + seconds * 20;
+    }
+
     public static void keepLoaded(MinecraftServer s, ServerLevel lvl, int x0, int x1, int z, int ticks) {
         BuilderJob j = get(s);
         for (int cx = x0 >> 4; cx <= x1 >> 4; cx++)
@@ -61,23 +71,35 @@ public final class BuilderJob extends SavedData {
      * the main block (platform row z+2) and a 'twin' facing the other way (row z+1, 2 blocks west) with the same name.
      */
     static final class Station {
-        String name; int x, y, z; boolean named, twin, placed = true;
+        String name; int x, y, z, track; boolean named, twin, placed = true;
         Station(String name, int x, int y, int z) { this.name = name; this.x = x; this.y = y; this.z = z; }
+        /** the name Create knows this platform by, e.g. "Azure Junction P2" */
+        String createName() { return name + " P" + (track + 1); }
         BlockPos pos() { return new BlockPos(x, y, z); }
         static Station twinOf(Station main) {
             Station t = new Station(main.name, main.x - 2, main.y, main.z - 1);
+            t.track = main.track;
             t.twin = true; t.placed = false;
             return t;
         }
     }
 
+    /** a stop = one station (+ opposite-direction twin) on every platform/track */
     private void addStop(String name, int x, int y, int z) {
-        Station main = new Station(name, x, y, z);
-        stations.add(main);
-        stations.add(Station.twinOf(main));
+        for (int k = 0; k < TRACKS; k++) {
+            Station main = new Station(name, x, y, z + DZ * k);
+            main.track = k;
+            stations.add(main);
+            stations.add(Station.twinOf(main));
+        }
     }
 
     static BuilderJob of(MinecraftServer s) { return get(s); }
+
+    /** stations of one platform/track, west to east (no twins) */
+    java.util.List<Station> mains(int track) {
+        return stations.stream().filter(st -> !st.twin && st.track == track).toList();
+    }
     int left() { return left; }
     int built() { return built; }
     boolean hasLine() { return hasLine; }
@@ -88,7 +110,7 @@ public final class BuilderJob extends SavedData {
         BuilderJob j = get(s);
         newName = newName.replaceAll("[\"'\\\\]", "").trim();
         if (newName.isEmpty() || newName.length() > 32) return "Name must be 1-32 characters.";
-        java.util.List<Station> mains = j.stations.stream().filter(st -> !st.twin).toList();
+        java.util.List<Station> mains = j.mains(0);
         if (index < 1 || index > mains.size()) return "No station number " + index + ".";
         for (Station st : mains) if (st.name.equalsIgnoreCase(newName)) return "There's already a station called " + newName + ".";
         Station main = mains.get(index - 1);
@@ -173,6 +195,12 @@ public final class BuilderJob extends SavedData {
                 return true;
             });
         }
+        if (j.staggerTrack >= 0 && s.getTickCount() >= j.staggerAt) {
+            int k = j.staggerTrack;
+            j.staggerTrack = -1;
+            int ok = MaglevStart.startTrack(s.createCommandSourceStack().withSuppressedOutput().withPermission(2), j, k, true);
+            if (ok > 0) broadcast(s, "The platform " + (k + 1) + " train is now leaving Maglev West.", ChatFormatting.GRAY);
+        }
         if (j.phase == 1) j.prepare(s);
         else if (j.left > 0) j.step(s);
         if (s.getTickCount() % 20 == 0) {
@@ -205,7 +233,7 @@ public final class BuilderJob extends SavedData {
             var be = lvl.getBlockEntity(p);
             if (be == null) continue;
             try {
-                Object ok = be.getClass().getMethod("updateName", String.class).invoke(be, st.name);
+                Object ok = be.getClass().getMethod("updateName", String.class).invoke(be, st.createName());
                 if (Boolean.TRUE.equals(ok)) {
                     st.named = true;
                     scheduleDirty = true;
@@ -239,7 +267,9 @@ public final class BuilderJob extends SavedData {
                 .withSuppressedOutput().withPermission(2);
         s.getCommands().performPrefixedCommand(at, "kill @e[type=minecraft:marker,tag=maglev_head]");
         s.getCommands().performPrefixedCommand(at, "function maglevtrain:place");
-        paint(s, at, MaglevConfig.COLOUR.get());
+        String base = MaglevConfig.COLOUR.get();
+        for (int k = 0; k < TRACKS; k++)   // the express gets its own colour so you can tell it apart
+            paint(s, at, k == 1 ? (base.equals("scarlet") ? "emerald" : "scarlet") : base, DZ * k);
         for (int cx = (ox - 4) >> 4; cx < (ox + SECTION - SEG) >> 4; cx++)   // keep only the far end (builder start) forced
             for (int cz = (oz - 1) >> 4; cz <= (oz + Z_SPAN) >> 4; cz++)
                 lvl.setChunkForced(cx, cz, false);
@@ -253,7 +283,7 @@ public final class BuilderJob extends SavedData {
     }
 
     /** Colour schemes: swap the livery blocks of the freshly built train (glue box: x0..121, y1..4, z4..8). */
-    private static void paint(MinecraftServer s, CommandSourceStack at, String scheme) {
+    private static void paint(MinecraftServer s, CommandSourceStack at, String scheme, int dz) {
         String[][] swap = switch (scheme) {
             case "scarlet" -> new String[][]{{"blue_concrete", "red_concrete"}, {"light_blue_stained_glass", "pink_stained_glass"}, {"create:light_blue_seat", "create:red_seat"}};
             case "emerald" -> new String[][]{{"blue_concrete", "green_concrete"}, {"light_blue_stained_glass", "lime_stained_glass"}, {"create:light_blue_seat", "create:green_seat"}};
@@ -263,7 +293,7 @@ public final class BuilderJob extends SavedData {
         };
         for (String[] sw : swap) {
             String from = sw[0].contains(":") ? sw[0] : "minecraft:" + sw[0], to = sw[1].contains(":") ? sw[1] : "minecraft:" + sw[1];
-            s.getCommands().performPrefixedCommand(at, "fill ~ ~1 ~4 ~" + (TRAIN_LEN - 1) + " ~4 ~8 " + to + " replace " + from);
+            s.getCommands().performPrefixedCommand(at, "fill ~ ~1 ~" + (4 + dz) + " ~" + (TRAIN_LEN - 1) + " ~4 ~" + (8 + dz) + " " + to + " replace " + from);
         }
     }
 
@@ -293,7 +323,9 @@ public final class BuilderJob extends SavedData {
         run(s, lvl, left <= TERMINAL || inStopZone(built) ? "function maglevtrain:segment_terminal" : "function maglevtrain:segment");
         if (built > 0 && built % STOP_EVERY == 0 && inStopZone(built)) {      // a stop: station right at this piece's start
             String name = nextName();
-            run(s, lvl, "setblock ~ ~1 ~2 create:track_station{TargetTrack:[I;0,-1,4],TargetDirection:0b}");
+            for (int k = 0; k < TRACKS; k++)
+                run(s, lvl, "setblock ~ ~1 ~" + (2 + DZ * k) + " create:track_station{TargetTrack:[I;0,-1,4],TargetDirection:0b}");
+            runAt(s, lvl, x - 120, "function maglevtrain:bridge");   // footbridge + giant departure board
             run(s, lvl, "setblock ~-4 ~2 ~2 minecraft:oak_sign[rotation=4]{front_text:{messages:['\"\"','\"" + name.toUpperCase() + "\"','\"\"','\"\"']}}");
             addStop(name, x, y + 1, z + 2);
             broadcast(s, "New station: " + name, ChatFormatting.AQUA);
@@ -309,6 +341,7 @@ public final class BuilderJob extends SavedData {
             left = 0;
             run(s, lvl, "function maglevtrain:finish");
             addStop("Maglev East", x - 20, y + 1, z + 2);
+            runAt(s, lvl, x - 150, "function maglevtrain:bridge");
             release(s);
             broadcast(s, "Line finished: " + (built + SECTION) + " blocks, " + stations.stream().filter(st -> !st.twin).count() + " stations (named automatically).", ChatFormatting.GREEN);
             s.getPlayerList().broadcastSystemMessage(Component.literal("  ").append(MaglevMenu.button("[Get Autopilot]", "/maglev autopilot", "Schedule that stops at every station")), false);
@@ -322,6 +355,12 @@ public final class BuilderJob extends SavedData {
         String box = "x=" + fromX + ",y=" + (y - 4) + ",z=" + (z - 1) + ",dx=" + (toX - fromX) + ",dy=20,dz=" + (Z_SPAN + 2);
         s.getCommands().performPrefixedCommand(at, "kill @e[type=minecraft:item," + box + "]");
         s.getCommands().performPrefixedCommand(at, "kill @e[type=minecraft:falling_block," + box + "]");
+    }
+
+    private void runAt(MinecraftServer s, ServerLevel lvl, int atX, String cmd) {
+        CommandSourceStack at = s.createCommandSourceStack().withLevel(lvl).withPosition(new Vec3(atX, y, z))
+                .withSuppressedOutput().withPermission(2);
+        s.getCommands().performPrefixedCommand(at, cmd);
     }
 
     private void run(MinecraftServer s, ServerLevel lvl, String cmd) {
@@ -354,10 +393,11 @@ public final class BuilderJob extends SavedData {
         net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
         for (Station st : stations) {
             CompoundTag t = new CompoundTag();
-            t.putString("Name", st.name); t.putInt("X", st.x); t.putInt("Y", st.y); t.putInt("Z", st.z); t.putBoolean("Named", st.named); t.putBoolean("Twin", st.twin); t.putBoolean("Placed", st.placed);
+            t.putString("Name", st.name); t.putInt("X", st.x); t.putInt("Y", st.y); t.putInt("Z", st.z); t.putBoolean("Named", st.named); t.putBoolean("Twin", st.twin); t.putBoolean("Placed", st.placed); t.putInt("Track", st.track);
             list.add(t);
         }
         tag.put("Stations", list);
+        tag.putBoolean("V3", true);
         return tag;
     }
 
@@ -370,11 +410,14 @@ public final class BuilderJob extends SavedData {
         for (net.minecraft.nbt.Tag t0 : tag.getList("Stations", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
             CompoundTag t = (CompoundTag) t0;
             Station st = new Station(t.getString("Name"), t.getInt("X"), t.getInt("Y"), t.getInt("Z"));
+            st.track = t.getInt("Track");
             st.named = t.getBoolean("Named");
             st.twin = t.getBoolean("Twin");
             st.placed = !t.contains("Placed") || t.getBoolean("Placed");
             j.stations.add(st);
         }
+        // lines built before 2.9: Create still has the old names (no " P1" suffix) - rename them once
+        if (!tag.getBoolean("V3")) { for (Station st : j.stations) st.named = false; j.setDirty(); }
         // lines built before 2.2.2 have one-way stations only: give every stop its opposite-direction twin
         if (j.stations.stream().noneMatch(st -> st.twin)) {
             for (Station main : new java.util.ArrayList<>(j.stations)) j.stations.add(Station.twinOf(main));

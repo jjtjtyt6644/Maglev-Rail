@@ -27,10 +27,28 @@ public final class MaglevStart {
 
     private static final String P = "com.simibubi.create.";
 
+    /** Assemble + start the train on every platform. Platform 3's local leaves half a trip later. */
     public static int run(CommandSourceStack src) {
         BuilderJob j = BuilderJob.of(src.getServer());
-        BuilderJob.Station west = j.stations.stream().filter(s -> !s.twin).findFirst().orElse(null);
-        if (west == null) { src.sendFailure(Component.literal("No maglev line yet - use /maglev build first.")); return 0; }
+        if (j.mains(0).isEmpty()) { src.sendFailure(Component.literal("No maglev line yet - use /maglev build first.")); return 0; }
+        int ok = 0;
+        for (int k = 0; k < BuilderJob.TRACKS; k++) ok += startTrack(src, j, k, k != 2);
+        if (ok == 0) return 0;
+        java.util.List<BuilderJob.Station> m = j.mains(0);
+        double v = Math.max(5, MaglevConfig.TOP_SPEED.get());
+        int half = (int) ((m.get(m.size() - 1).x - m.get(0).x) / v + (m.size() - 1) * MaglevConfig.STATION_WAIT.get());
+        if (BuilderJob.TRACKS > 2) BuilderJob.staggerStart(src.getServer(), 2, Math.max(10, half));
+        int n = ok;
+        src.sendSuccess(() -> Component.literal(n + " train" + (n == 1 ? "" : "s") + " running! Platform 1 local, platform 2 express"
+                + (BuilderJob.TRACKS > 2 ? ", platform 3 local leaves in " + Math.max(10, half) + " s." : ".")).withStyle(ChatFormatting.GREEN), true);
+        return 1;
+    }
+
+    /** Start (or update) the train on one platform. applySchedule=false: assemble only (it gets its schedule later). */
+    static int startTrack(CommandSourceStack src, BuilderJob j, int track, boolean applySchedule) {
+        java.util.List<BuilderJob.Station> ms = j.mains(track);
+        BuilderJob.Station west = ms.isEmpty() ? null : ms.get(0);
+        if (west == null) return 0;
         ServerLevel lvl = src.getServer().overworld();
         BlockPos p = west.pos();
         // the train's carriages must load in once so Create registers the conductors - keep the station loaded a bit
@@ -49,11 +67,11 @@ public final class MaglevStart {
                 return 0;
             }
             Object station = virt(sbe, "getStation", gs).invoke(be);
-            if (station == null) { src.sendFailure(Component.literal("The station isn't ready yet - wait a few seconds and try again.")); return 0; }
+            if (station == null) { src.sendFailure(Component.literal("Platform " + (track + 1) + ": the station isn't ready yet - wait a few seconds and try again.")); return 0; }
             MethodHandle presentTrain = virt(gs, "getPresentTrain", train);
             Object t = presentTrain.invoke(station);
-            if (t == null) t = refreshRunningTrains(src, station, train, gs, lvl, j);
-            if (t == REFRESHED) return 1;
+            if (t == null) t = refreshRunningTrains(src, station, train, gs, lvl, j, track);
+            if (t == REFRESHED) return applySchedule ? 1 : 0;
             if (t == null) {
                 virt(sbe, "enterAssemblyMode", boolean.class, ServerPlayer.class).invoke(be, (ServerPlayer) null);
                 Entity e = src.getEntity();
@@ -61,7 +79,7 @@ public final class MaglevStart {
                 Object err = MethodHandles.privateLookupIn(sbe, MethodHandles.lookup()).findGetter(sbe, "lastException", assemblyEx).invoke(be);
                 if (err != null) {
                     Component msg = (Component) MethodHandles.publicLookup().findGetter(assemblyEx, "component", Component.class).invoke(err);
-                    src.sendFailure(Component.literal("Assembly failed: ").append(msg));
+                    src.sendFailure(Component.literal("Platform " + (track + 1) + " assembly failed: ").append(msg));
                     return 0;
                 }
                 t = presentTrain.invoke(station);
@@ -78,13 +96,12 @@ public final class MaglevStart {
             // leave assembly mode: a station in assembly mode blocks every route through it
             if ((boolean) virt(sbe, "isAssembling", boolean.class).invoke(be))
                 virt(sbe, "exitAssemblyMode", boolean.class).invoke(be);
-            CompoundTag tag = TagParser.parseTag(MaglevMenu.scheduleSnbt(j));
+            if (!applySchedule) return 1;
+            CompoundTag tag = TagParser.parseTag(MaglevMenu.scheduleSnbt(j, track));
             Object schedule = MethodHandles.publicLookup().findStatic(scheduleCls, "fromTag",
                     MethodType.methodType(scheduleCls, HolderLookup.Provider.class, CompoundTag.class)).invoke(lvl.registryAccess(), tag);
             Object runtime = MethodHandles.publicLookup().findGetter(train, "runtime", runtimeCls).invoke(t);
             virt(runtimeCls, "setSchedule", void.class, scheduleCls, boolean.class).invoke(runtime, schedule, false);
-            src.sendSuccess(() -> Component.literal("Train assembled and running on autopilot! Sit in a seat and enjoy the ride.")
-                    .withStyle(ChatFormatting.GREEN), true);
             return 1;
         } catch (Throwable ex) {
             src.sendFailure(Component.literal("Couldn't start the train: " + ex));
@@ -127,19 +144,6 @@ public final class MaglevStart {
                         fwd, bwd, state, entry, paused ? " (PAUSED)" : "", cur == null ? "-" : name.invoke(cur),
                         dest == null ? "-" : name.invoke(dest), speed * 20);
                 src.sendSystemMessage(Component.literal(line).withStyle(ChatFormatting.AQUA));
-                // route check: can this train find a path to each station on its graph?
-                Class<?> graphCls = Class.forName(P + "content.trains.graph.TrackGraph");
-                Class<?> ept = Class.forName(P + "content.trains.graph.EdgePointType");
-                Object graph = pub.findGetter(train, "graph", graphCls).invoke(t);
-                Object stationType = pub.findStaticGetter(ept, "STATION", ept).invoke();
-                java.util.Collection<?> pts = (java.util.Collection<?>) virt(graphCls, "getPoints", java.util.Collection.class, ept).invoke(graph, stationType);
-                MethodHandle findPath = virt(nav, "findPathTo", Class.forName(P + "content.trains.graph.DiscoveredPath"), gs, double.class);
-                StringBuilder routes = new StringBuilder("  routes:");
-                for (Object st : pts) {
-                    Object path = findPath.invoke(navigation, st, Double.MAX_VALUE);
-                    routes.append(' ').append(name.invoke(st)).append(path == null ? "=NO" : "=ok");
-                }
-                src.sendSystemMessage(Component.literal(routes.toString()).withStyle(ChatFormatting.GRAY));
             }
             return 1;
         } catch (Throwable ex) {
@@ -152,7 +156,7 @@ public final class MaglevStart {
 
     /** Trains already running on this line get the new schedule (after renaming stations / changing stop time). */
     private static Object refreshRunningTrains(CommandSourceStack src, Object station, Class<?> train, Class<?> gs, ServerLevel lvl,
-                                               BuilderJob j) throws Throwable {
+                                               BuilderJob j, int track) throws Throwable {
         Class<?> create = Class.forName(P + "Create");
         Class<?> mgr = Class.forName(P + "content.trains.GlobalRailwayManager");
         Class<?> graphCls = Class.forName(P + "content.trains.graph.TrackGraph");
@@ -170,7 +174,7 @@ public final class MaglevStart {
             java.util.Collection<?> pts = (java.util.Collection<?>) virt(graphCls, "getPoints", java.util.Collection.class, ept).invoke(graph, stationType);
             if (!pts.contains(station)) continue;
             Object schedule = pub.findStatic(scheduleCls, "fromTag", MethodType.methodType(scheduleCls, HolderLookup.Provider.class, CompoundTag.class))
-                    .invoke(lvl.registryAccess(), TagParser.parseTag(MaglevMenu.scheduleSnbt(j)));
+                    .invoke(lvl.registryAccess(), TagParser.parseTag(MaglevMenu.scheduleSnbt(j, track)));
             Object runtime = pub.findGetter(train, "runtime", runtimeCls).invoke(t);
             virt(runtimeCls, "setSchedule", void.class, scheduleCls, boolean.class).invoke(runtime, schedule, false);
             n++;
@@ -185,11 +189,10 @@ public final class MaglevStart {
     /** "Next trains: Maglev West 1:20 | Azure Junction 0:15 | ..." */
     static String etaLine(net.minecraft.server.MinecraftServer s) {
         StringBuilder sb = new StringBuilder("Next trains:");
-        for (BuilderJob.Station st : BuilderJob.of(s).stations) {
-            if (st.twin) continue;
+        for (BuilderJob.Station st : BuilderJob.of(s).mains(0)) {
             String t;
             try {
-                Announcer.Next n = Announcer.nextTrain(s, st.name);
+                Announcer.Next n = Announcer.nextTrain(s, 0, st.name);
                 if (n == null) t = "-";
                 else if (n.present()) t = "now" + (n.departIn() >= 0 ? " (leaves in " + n.departIn() + "s)" : "");
                 else { int sec = (int) Math.round(n.eta()); t = (sec / 60) + ":" + String.format("%02d", sec % 60); }
@@ -245,9 +248,18 @@ public final class MaglevStart {
      * new stop time), keeping it heading to the same stop. Finds the line by the Maglev West station block position.
      */
     public static int refreshLine(net.minecraft.server.MinecraftServer s, BuilderJob j) {
-        BuilderJob.Station west = j.stations.stream().filter(st -> !st.twin).findFirst().orElse(null);
+        int n = 0, deferredAll = 0;
+        for (int k = 0; k < BuilderJob.TRACKS; k++) { n += refreshTrack(s, j, k); deferredAll += lastDeferred; }
+        lastDeferred = deferredAll;
+        return n;
+    }
+
+    static int refreshTrack(net.minecraft.server.MinecraftServer s, BuilderJob j, int track) {
+        lastDeferred = 0;
+        java.util.List<BuilderJob.Station> ms = j.mains(track);
+        BuilderJob.Station west = ms.isEmpty() ? null : ms.get(0);
         if (west == null) return 0;
-        java.util.List<String> order = MaglevMenu.scheduleOrder(j);
+        java.util.List<String> order = MaglevMenu.scheduleOrder(j, track);
         if (order.size() < 2) return 0;
         try {
             Class<?> create = Class.forName(P + "Create");
@@ -312,7 +324,7 @@ public final class MaglevStart {
                 if (dest == null) dest = virt(train, "getCurrentStation", gs).invoke(t);
                 double frac = oldEntries.isEmpty() ? 0 : (int) entryGet.invoke(runtime) / (double) oldEntries.size();
                 Object schedule = pub.findStatic(scheduleCls, "fromTag", MethodType.methodType(scheduleCls, HolderLookup.Provider.class, CompoundTag.class))
-                        .invoke(s.overworld().registryAccess(), TagParser.parseTag(MaglevMenu.scheduleSnbt(j)));
+                        .invoke(s.overworld().registryAccess(), TagParser.parseTag(MaglevMenu.scheduleSnbt(j, track)));
                 virt(runtimeCls, "setSchedule", void.class, scheduleCls, boolean.class).invoke(runtime, schedule, false);
                 if (dest != null) {   // same stop as before; if a name appears twice (there and back), pick the matching leg
                     String target = (String) name.invoke(dest);

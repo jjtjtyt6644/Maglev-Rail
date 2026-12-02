@@ -36,6 +36,8 @@
   - a **121-block, 4-car, 5-wide bullet train** styled after Japan's L0 Series: a long tapered nose, floor-to-ceiling windows, a glass roof strip and two seat rows
   - an **elevated U-shaped guideway** with alternating blue/red magnet coils, glowing guide strips and piers
   - **8 km built automatically**, with terrain loaded first so no piece is ever skipped. It keeps going after a restart.
+- 🛤️ **3 platforms per station**, like a real line: **Platform 1 Local** (every stop), **Platform 2 Express** (main stops only, its own colour), **Platform 3 Local** (leaves half a trip later, so trains come more often). A footbridge with stairs connects all platforms
+- 📋 **Departure boards**: a giant *Departures* board on every footbridge (train, destination, platform, due time), plus a board on each platform, live and sorted by the next train
 - 🚉 **A station every 2 km**: stations are **named automatically** and work **in both directions**, and you can rename them in the window
 - 🤖 **Autopilot**: press **Start** and the train shuttles **back and forth** between all stations, with a **fixed stop time** at each and **doors that open** at every stop. Running trains pick up new stations, names and stop times by themselves.
 - 🚶 **Walk-through train**: covered gangways between cars, plus Create doors in every car end that you can open and close

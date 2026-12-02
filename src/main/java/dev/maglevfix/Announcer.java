@@ -135,10 +135,10 @@ public final class Announcer {
         String kmh = Math.round(v * 3.6) + " km/h";
         MinecraftServer server = p.getServer();
         boolean boarded = riding.add(p.getUUID());
-        if (server != null) RideStats.get(server).ride(server, p, v, SEND_EVERY / 20.0, here != null ? (String) name.invoke(here) : null, boarded);
+        if (server != null) RideStats.get(server).ride(server, p, v, SEND_EVERY / 20.0, here != null ? disp(name.invoke(here)) : null, boarded);
         if (MaglevConfig.SOUNDS.get()) sounds(p, v, here != null ? departsIn(train) : -1);
         if (here != null) {
-            String st = (String) name.invoke(here);
+            String st = disp(name.invoke(here));
             int left = departsIn(train);
             String sub = left >= 0 ? "Doors close in " + left + " s" : "Doors open";
             if (!st.equals(lastStop.put(p.getUUID(), st))) arrivalTitle(p, st);
@@ -148,7 +148,7 @@ public final class Announcer {
         } else {
             if (v > 1 && lastStop.remove(p.getUUID()) != null && MaglevConfig.SOUNDS.get())   // just left a station
                 p.playNotifySound(SoundEvents.NOTE_BLOCK_BELL.value(), SoundSource.MASTER, 0.6f, 0.8f);
-            String next = dest != null ? (String) name.invoke(dest) : "Maglev";
+            String next = dest != null ? disp(name.invoke(dest)) : "Maglev";
             String sub = kmh;
             if (dest != null) {
                 double top = Math.max(5, MaglevConfig.TOP_SPEED.get());
@@ -214,13 +214,14 @@ public final class Announcer {
     /** What a platform shows for 'station': eta s, towards, train present, door countdown s, where the train is now. */
     record Next(double eta, String towards, boolean present, int departIn, String where) {}
 
-    static Next nextTrain(MinecraftServer s, String station) throws Throwable {
+    static Next nextTrain(MinecraftServer s, int track, String baseName) throws Throwable {
         init();
         BuilderJob j = BuilderJob.of(s);
-        List<BuilderJob.Station> mains = j.stations.stream().filter(st -> !st.twin).toList();
+        List<BuilderJob.Station> mains = j.mains(track);
+        String station = baseName + " P" + (track + 1);
         Map<String, Integer> xs = new HashMap<>();
-        for (BuilderJob.Station st : mains) xs.put(st.name, st.x);
-        List<String> order = MaglevMenu.scheduleOrder(j);
+        for (BuilderJob.Station st : mains) xs.put(st.createName(), st.x);
+        List<String> order = MaglevMenu.scheduleOrder(j, track);
         int n = order.size();
         if (n < 2 || !order.contains(station)) return null;
         double v = Math.max(5, MaglevConfig.TOP_SPEED.get()), acc = Math.max(1, MaglevConfig.ACCELERATION.get());
@@ -234,27 +235,27 @@ public final class Announcer {
             Object here = currentStation.invoke(t);
             int left = departsIn(t);
             if (here != null && station.equals(name.invoke(here)))
-                return new Next(0, order.get((entry + 1) % n), true, left, "at the platform");
+                return new Next(0, disp(order.get((entry + 1) % n)), true, left, "at the platform");
             String where;
             double time;
             if (String.valueOf(state.invoke(rt)).equals("IN_TRANSIT")) {
                 double dist = (double) distance.invoke(navigation.invoke(t));
                 Object dest = destination.invoke(navigation.invoke(t));
-                where = "heading to " + (dest != null ? name.invoke(dest) : order.get(entry)) + ", " + km(dist) + " to go";
+                where = "heading to " + disp(dest != null ? name.invoke(dest) : order.get(entry)) + ", " + km(dist) + " to go";
                 time = dist / v + v / acc / 2;
                 if (order.get(entry).equals(station)) {
-                    if (best == null || time < best.eta) best = new Next(time, order.get((entry + 1) % n), false, -1, where);
+                    if (best == null || time < best.eta) best = new Next(time, disp(order.get((entry + 1) % n)), false, -1, where);
                     continue;
                 }
             } else {
-                where = "at " + (here != null ? name.invoke(here) : order.get(entry));
+                where = "at " + disp(here != null ? name.invoke(here) : order.get(entry));
                 time = left >= 0 ? left : wait / 2.0;   // real remaining stop time when we can read it
             }
             for (int k = entry + 1; k <= entry + n; k++) {
                 String from = order.get((k - 1) % n), to = order.get(k % n);
                 time += wait + Math.abs(xs.getOrDefault(to, 0) - xs.getOrDefault(from, 0)) / v + v / acc;
                 if (to.equals(station)) {
-                    if (best == null || time < best.eta) best = new Next(time, order.get((k + 1) % n), false, -1, where);
+                    if (best == null || time < best.eta) best = new Next(time, disp(order.get((k + 1) % n)), false, -1, where);
                     break;
                 }
             }
@@ -269,10 +270,13 @@ public final class Announcer {
         for (BuilderJob.Station st : j.stations)   // on a station platform? (station block sits in the platform floor)
             if (!st.twin && Math.abs(p.getX() - st.x) <= 130 && Math.abs(p.getZ() - st.z) <= 3.5 && Math.abs(p.getY() - st.y) <= 5) { at = st; break; }
         if (at == null) { chimed.remove(p.getUUID()); return; }
-        Next next = nextTrain(s, at.name);
-        String head = "PLATFORM · " + at.name.toUpperCase();
+        Next next = nextTrain(s, at.track, at.name);
+        String kind = BuilderJob.KIND[Math.min(at.track, BuilderJob.KIND.length - 1)].toUpperCase();
+        String head = "PLATFORM " + (at.track + 1) + " · " + kind + " · " + at.name.toUpperCase();
+        boolean stopsHere = MaglevMenu.scheduleOrder(j, at.track).contains(at.createName());
         if (next == null) {
-            show(p, new ScreenPayload(head, "No train running", "Open the Maglev menu (N) and press Start", "", 2),
+            show(p, new ScreenPayload(head, stopsHere ? "No train running" : "Express doesn't stop here",
+                            stopsHere ? "Open the Maglev menu (N) and press Start" : "Take a local train (platform 1 or 3)", "", 2),
                     Component.literal("▣ " + at.name + "  ·  no train running").withStyle(ChatFormatting.GRAY));
             return;
         }
@@ -301,7 +305,8 @@ public final class Announcer {
         init();
         List<double[]> out = new java.util.ArrayList<>();
         BuilderJob j = BuilderJob.of(s);
-        BlockPos westPos = j.stations.stream().filter(st -> !st.twin).map(BuilderJob.Station::pos).findFirst().orElse(null);
+        List<BlockPos> wests = new java.util.ArrayList<>();
+        for (int k = 0; k < BuilderJob.TRACKS; k++) if (!j.mains(k).isEmpty()) wests.add(j.mains(k).get(0).pos());
         Class<?> carriageCls = Class.forName(P + "content.trains.entity.Carriage");
         Class<?> tp = Class.forName(P + "content.trains.entity.TravellingPoint");
         Class<?> graphCls = Class.forName(P + "content.trains.graph.TrackGraph");
@@ -309,7 +314,9 @@ public final class Announcer {
         MethodHandle lead = MethodHandles.publicLookup().findVirtual(carriageCls, "getLeadingPoint", MethodType.methodType(tp));
         MethodHandle pos = MethodHandles.publicLookup().findVirtual(tp, "getPosition", MethodType.methodType(Vec3.class, graphCls));
         for (Object t : ((Map<?, ?>) trainsGetter.invoke(railwaysGetter.invoke())).values()) {
-            if (!onLine(t, westPos)) continue;
+            int track = -1;
+            for (int k = 0; k < wests.size(); k++) if (onLine(t, wests.get(k))) { track = k; break; }
+            if (track < 0) continue;
             List<?> cars = (List<?>) carriages.invoke(t);
             if (cars.isEmpty()) continue;
             Object graph = graphGetter.invoke(t);
@@ -317,7 +324,7 @@ public final class Announcer {
             Vec3 b = (Vec3) pos.invoke(lead.invoke(cars.get(cars.size() - 1)), graph);
             double v = (double) speed.invoke(t);
             double heading = Math.abs(v) < 0.01 ? 0 : Math.signum(a.x - b.x) * Math.signum(v);
-            out.add(new double[]{(a.x + b.x) / 2, heading, Math.abs(v) * 20});
+            out.add(new double[]{(a.x + b.x) / 2, heading, Math.abs(v) * 20, track});
         }
         return out;
     }
@@ -333,6 +340,9 @@ public final class Announcer {
         int waited = ctx.get(0).getInt("Time") / 20;
         return Math.max(0, MaglevConfig.STATION_WAIT.get() - waited);
     }
+
+    /** "Azure Junction P2" -> "Azure Junction" */
+    static String disp(Object createName) { return String.valueOf(createName).replaceFirst(" P[0-9]+$", ""); }
 
     private static String clock(int sec) { return Math.max(0, sec) / 60 + ":" + String.format("%02d", Math.max(0, sec) % 60); }
 

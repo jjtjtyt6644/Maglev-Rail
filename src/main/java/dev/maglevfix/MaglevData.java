@@ -27,7 +27,7 @@ public final class MaglevData {
         o.addProperty("top", st.topSpeed);
         o.addProperty("rides", st.rides);
         o.addProperty("visited", st.visited.size());
-        o.addProperty("stations", BuilderJob.of(s).stations.stream().filter(x -> !x.twin).count());
+        o.addProperty("stations", BuilderJob.of(s).mains(0).size());
         JsonArray ach = new JsonArray();
         for (String[] a : RideStats.ACHIEVEMENTS) {
             JsonObject e = new JsonObject();
@@ -61,7 +61,7 @@ public final class MaglevData {
         JsonArray st = new JsonArray();
         int i = 1;
         for (BuilderJob.Station s0 : j.stations) {
-            if (s0.twin) continue;
+            if (s0.twin || s0.track != 0) continue;
             JsonObject e = new JsonObject();
             e.addProperty("i", i++);
             e.addProperty("name", s0.name);
@@ -69,7 +69,7 @@ public final class MaglevData {
             e.addProperty("named", s0.named);
             String eta = "-";
             try {
-                Announcer.Next nx = Announcer.nextTrain(s, s0.name);
+                Announcer.Next nx = Announcer.nextTrain(s, 0, s0.name);
                 if (nx != null) eta = nx.present() ? "train here" : "next " + (int) Math.round(nx.eta()) / 60 + ":" + String.format("%02d", (int) Math.round(nx.eta()) % 60);
             } catch (Throwable ignored) { }
             e.addProperty("eta", eta);
@@ -89,7 +89,7 @@ public final class MaglevData {
             try {
                 for (double[] t : Announcer.trainPositions(s)) {
                     JsonObject e = new JsonObject();
-                    e.addProperty("x", t[0]); e.addProperty("dir", t[1]); e.addProperty("v", t[2]);
+                    e.addProperty("x", t[0]); e.addProperty("dir", t[1]); e.addProperty("v", t[2]); e.addProperty("track", t.length > 3 ? (int) t[3] : 0);
                     ts.add(e);
                 }
             } catch (Throwable ignored) { }

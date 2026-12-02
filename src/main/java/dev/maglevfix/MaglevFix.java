@@ -30,6 +30,7 @@ public class MaglevFix {
 
     public MaglevFix(IEventBus modBus, ModContainer container) {
         container.registerConfig(ModConfig.Type.SERVER, MaglevConfig.SPEC);
+        dev.maglevfix.board.ModBlocks.register(modBus);
         modBus.addListener(net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent.class, e ->
                 e.registrar("2").optional()
                         .playToClient(MenuPayload.TYPE, MenuPayload.CODEC,

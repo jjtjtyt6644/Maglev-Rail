@@ -165,52 +165,91 @@ DOORS = [d for c in CARS for d in (c[2] + 2, c[3] - 2)]
 GRAVITY = [("minecraft:sand", "minecraft:sandstone"), ("minecraft:red_sand", "minecraft:red_sandstone"),
            ("minecraft:gravel", "minecraft:stone"), ("minecraft:suspicious_sand", "minecraft:sandstone"),
            ("minecraft:suspicious_gravel", "minecraft:stone")]
-CLEAR_SIDE = 2           # extra blocks cleared beside the guideway walls
+CLEAR_SIDE = 2           # extra blocks cleared beside the outer guideway walls
 CLEAR_UP = 7             # headroom: train is 4 tall (y1..y4), clear up to y7
+TRACKS = 3               # platform 1 = local, 2 = express, 3 = local (staggered)
+DZ = 9                   # track spacing (each track: platform 2 + wall + train 5 + wall)
+ZMAX = ZW2 + DZ * (TRACKS - 1) + CLEAR_SIDE
+BOARD = "maglevfix:departure_board"
+KIND = ["LOCAL", "EXPRESS", "LOCAL"]
+
+def chunked(o):
+    """fill helper that splits long x ranges into 64-wide pieces (fill is limited to 32768 blocks)."""
+    def F(a, y1, z1, bb, y2, z2, blk, mode=""):
+        for xa in range(a, bb + 1, 64):
+            xb = min(xa + 63, bb)
+            o(f"fill ~{xa} ~{y1} ~{z1} ~{xb} ~{y2} ~{z2} {blk}{(' ' + mode) if mode else ''}")
+    return F
+
 def guideway(x0, x1, out, clear_z0=ZP1):
     o = out.append
-    def F(a, y1, z1, bb, y2, z2, blk, mode=""):
-        o(f"fill ~{a} ~{y1} ~{z1} ~{bb} ~{y2} ~{z2} {blk}{(' ' + mode) if mode else ''}")
-    F(x0, 0, clear_z0, x1, CLEAR_UP, ZW2 + CLEAR_SIDE, "air")   # clear a margin around the line + train
-    # anything that could fall into the cut (sand, gravel...) becomes its solid version, so nothing drops on the track
-    for gx in range(x0, x1 + 1, 64):
-        ge = min(gx + 63, x1)
-        for loose, solid in GRAVITY:
-            F(gx, CLEAR_UP + 1, clear_z0, ge, CLEAR_UP + 16, ZW2 + CLEAR_SIDE, solid, "replace " + loose)
-    F(x0, -1, ZW1, x1, -1, ZW2, "minecraft:light_gray_concrete")
-    F(x0, -2, ZG1, x1, -2, ZG2, "minecraft:gray_concrete", "keep")
-    for xx in range(x0, x1 + 1):
-        if xx % 16 == 0:                                       # T-piers to the ground / sea floor
-            e = min(xx + 1, x1)
-            F(xx, -3, ZC, e, -30, ZC, "minecraft:light_gray_concrete", "keep")
-            F(xx, -3, ZC, e, -30, ZC, "minecraft:light_gray_concrete", "replace minecraft:water")
-    F(x0, 0, ZW1, x1, 1, ZW1, "minecraft:light_gray_concrete")
-    F(x0, 0, ZW2, x1, 1, ZW2, "minecraft:light_gray_concrete")
-    for xx in range(x0, x1 + 1):                               # coils: N (blue) / S (red) poles
-        m = xx % 8
-        if m in (1, 5):
-            blk = AZ if m == 1 else SC
-            e = min(xx + 1, x1)
-            F(xx, 0, ZW1, e, 0, ZW1, blk); F(xx, 0, ZW2, e, 0, ZW2, blk)
-    F(x0, 0, ZG1, x1, 0, ZG1, "alexscaves:magnetic_levitation_rail[shape=east_west]")
-    F(x0, 0, ZG2, x1, 0, ZG2, "alexscaves:magnetic_levitation_rail[shape=east_west]")
-    F(x0, 0, ZC, x1, 0, ZC, "create:track[shape=xo]")
-    for xx in range(x0, x1 + 1):
-        if xx % 16 == 8:
-            o(f"setblock ~{xx} ~2 ~{ZW1} {LIGHT('up')}"); o(f"setblock ~{xx} ~2 ~{ZW2} {LIGHT('up')}")
+    F = chunked(o)
+    F(x0, 0, clear_z0, x1, CLEAR_UP, ZMAX, "air")               # clear a margin around all tracks
+    for loose, solid in GRAVITY:                                 # nothing can fall into the cut
+        F(x0, CLEAR_UP + 1, clear_z0, x1, CLEAR_UP + 16, ZMAX, solid, "replace " + loose)
+    F(x0, -1, ZW1, x1, -1, ZW2 + DZ * (TRACKS - 1), "minecraft:light_gray_concrete")
+    for k in range(TRACKS):
+        dz = DZ * k
+        F(x0, -2, ZG1 + dz, x1, -2, ZG2 + dz, "minecraft:gray_concrete", "keep")
+        for xx in range(x0, x1 + 1):
+            if xx % 16 == 0:                                     # piers to the ground / sea floor
+                e = min(xx + 1, x1)
+                F(xx, -3, ZC + dz, e, -30, ZC + dz, "minecraft:light_gray_concrete", "keep")
+                F(xx, -3, ZC + dz, e, -30, ZC + dz, "minecraft:light_gray_concrete", "replace minecraft:water")
+        F(x0, 0, ZW1 + dz, x1, 1, ZW1 + dz, "minecraft:light_gray_concrete")
+        F(x0, 0, ZW2 + dz, x1, 1, ZW2 + dz, "minecraft:light_gray_concrete")
+        for xx in range(x0, x1 + 1):                             # coils: N (blue) / S (red) poles
+            m = xx % 8
+            if m in (1, 5):
+                blk = AZ if m == 1 else SC
+                e = min(xx + 1, x1)
+                F(xx, 0, ZW1 + dz, e, 0, ZW1 + dz, blk); F(xx, 0, ZW2 + dz, e, 0, ZW2 + dz, blk)
+        F(x0, 0, ZG1 + dz, x1, 0, ZG1 + dz, "alexscaves:magnetic_levitation_rail[shape=east_west]")
+        F(x0, 0, ZG2 + dz, x1, 0, ZG2 + dz, "alexscaves:magnetic_levitation_rail[shape=east_west]")
+        F(x0, 0, ZC + dz, x1, 0, ZC + dz, "create:track[shape=xo]")
+        for xx in range(x0, x1 + 1):
+            if xx % 16 == 8:
+                o(f"setblock ~{xx} ~2 ~{ZW1 + dz} {LIGHT('up')}"); o(f"setblock ~{xx} ~2 ~{ZW2 + dz} {LIGHT('up')}")
+
+def SIGN(face, lines, color="white"):
+    msgs = ",".join("'\"" + l + "\"'" for l in lines)
+    return f"minecraft:dark_oak_wall_sign[facing={face}]{{front_text:{{has_glowing_text:1b,color:\"{color}\",messages:[{msgs}]}}}}"
 
 def platform(x0, x1, out):
+    """One platform per track, on its north side, each with canopy, platform-number signs and a small board."""
     o = out.append
-    def F(a, y1, z1, bb, y2, z2, blk):
-        o(f"fill ~{a} ~{y1} ~{z1} ~{bb} ~{y2} ~{z2} {blk}")
-    F(x0, 0, ZP1, x1, 8, ZP2, "air")
-    F(x0, -1, ZP1, x1, 1, ZP2, Q)
-    F(x0, 1, ZW1, x1, 1, ZW1, "minecraft:yellow_concrete")
-    for xx in range(x0, x1 + 1):
-        if xx % 8 == 4: F(xx, 2, ZP1, xx, 6, ZP1, "minecraft:quartz_pillar")
-        if xx % 8 == 0: o(f"setblock ~{xx} ~6 ~{ZP2} {LIGHT('down')}")
-    F(x0, 7, ZP1, x1, 7, ZW1, QSLAB)
-    F(x0, 7, ZP2, x1, 7, ZP2, "minecraft:light_blue_stained_glass")
+    F = chunked(o)
+    for k in range(TRACKS):
+        dz = DZ * k
+        F(x0, 0, ZP1 + dz, x1, 8, ZP2 + dz, "air")
+        F(x0, -1, ZP1 + dz, x1, 1, ZP2 + dz, Q)
+        F(x0, 1, ZW1 + dz, x1, 1, ZW1 + dz, "minecraft:yellow_concrete")
+        for xx in range(x0, x1 + 1):
+            if xx % 8 == 4: F(xx, 2, ZP1 + dz, xx, 6, ZP1 + dz, "minecraft:quartz_pillar")
+            if xx % 16 == 12:   # platform number on the pillar
+                o(f"setblock ~{xx} ~4 ~{ZP2 + dz} " + SIGN("south", ["PLATFORM", str(k + 1), KIND[k], ""], "light_blue"))
+            if xx % 8 == 0: o(f"setblock ~{xx} ~6 ~{ZP2 + dz} {LIGHT('down')}")
+            if xx % 64 == 40: o(f"setblock ~{xx} ~6 ~{ZP1 + dz} {BOARD}[facing=east]")   # small platform board
+        F(x0, 7, ZP1 + dz, x1, 7, ZW1 + dz, QSLAB)
+        F(x0, 7, ZP2 + dz, x1, 7, ZP2 + dz, "minecraft:light_blue_stained_glass")
+
+def bridge(xb, out):
+    """Footbridge over all tracks at y6 (trains are 4 tall), stairs down to each platform, giant departure board."""
+    o = out.append
+    F = chunked(o)
+    zN, zS = ZP1, ZW2 + DZ * (TRACKS - 1)
+    F(xb - 1, 6, zN, xb + 8, 9, zS, "air")                        # room for bridge + stairs (opens the canopy here)
+    F(xb, 6, zN, xb + 1, 6, zS, "minecraft:smooth_quartz")
+    F(xb - 1, 7, zN, xb - 1, 7, zS, "minecraft:white_stained_glass_pane")
+    F(xb + 2, 7, zN, xb + 2, 7, zS, "minecraft:white_stained_glass_pane")
+    for k in range(TRACKS):
+        dz = DZ * k
+        for i in range(5):    # stairs: platform (stand at y2) up to the bridge (stand at y7), going west
+            F(xb + 2 + i, 6 - i, ZP1 + dz, xb + 2 + i, 6 - i, ZP2 + dz, QST("west"))
+            F(xb + 2 + i, 7 - i, ZP1 + dz, xb + 2 + i, 8 - i, ZP2 + dz, "air")
+        F(xb + 2, 7, ZP1 + dz, xb + 2, 7, ZP2 + dz, "air")      # gap in the railing at the stairs
+    zc = (zN + zS) // 2
+    o(f"setblock ~{xb - 1} ~9 ~{zc} {BOARD}[facing=west,big=true]")   # the giant departures board
 
 def write(name, lines):
     os.makedirs(FN, exist_ok=True)
@@ -233,14 +272,18 @@ P += [f"setblock ~{P0-2} ~0 ~{ZP1} {QST('east')}", f"setblock ~{P0-2} ~0 ~{ZP2} 
       f"fill ~{P0-1} ~0 ~{ZP1} ~{P0-1} ~0 ~{ZP2} {Q}",
       f"setblock ~{P0-1} ~1 ~{ZP1} {QST('east')}", f"setblock ~{P0-1} ~1 ~{ZP2} {QST('east')}",
       f"setblock ~{P0} ~2 ~{ZP2} minecraft:oak_sign[rotation=4]{{front_text:{{messages:['\"\"','\"MAGLEV WEST\"','\"\"','\"\"']}}}}"]
-P.append("# ===== TRAIN =====")
-P.append(f"execute positioned ~0 ~1 ~{ZE1} run kill @e[type=create:super_glue,dx={LEN},dy=4,dz=5]")
-for (k, b) in sorted(T.items(), key=lambda kv: ("bogey" in kv[1], kv[0])):
-    P.append(f"setblock ~{k[0]} ~{k[1]} ~{k[2]} {b}")
-for (x0, x1, *_r) in CARS:   # one glue box per carriage (gaps stay unglued)
-    n = x1 - x0 + 1
-    P.append(f"summon create:super_glue ~{x0 + n / 2:g} ~1 ~{ZC}.5 {{From:[0.0d,0.0d,0.0d],To:[{n}.0d,4.0d,5.0d]}}")
-P.append(f"setblock ~{STATION_X} ~1 ~{ZP2} create:track_station{{TargetTrack:[I;0,-1,{ZC - ZP2}],TargetDirection:0b}}")
+BRIDGE_X = P0 + 3
+bridge(BRIDGE_X, P)
+P.append("# ===== TRAINS (one per track) =====")
+for k in range(TRACKS):
+    dz = DZ * k
+    P.append(f"execute positioned ~0 ~1 ~{ZE1 + dz} run kill @e[type=create:super_glue,dx={LEN},dy=4,dz=5]")
+    for (key, b) in sorted(T.items(), key=lambda kv: ("bogey" in kv[1], kv[0])):
+        P.append(f"setblock ~{key[0]} ~{key[1]} ~{key[2] + dz} {b}")
+    for (x0, x1, *_r) in CARS:   # one glue box per carriage (gaps stay unglued)
+        n = x1 - x0 + 1
+        P.append(f"summon create:super_glue ~{x0 + n / 2:g} ~1 ~{ZC + dz}.5 {{From:[0.0d,0.0d,0.0d],To:[{n}.0d,4.0d,5.0d]}}")
+    P.append(f"setblock ~{STATION_X} ~1 ~{ZP2 + dz} create:track_station{{TargetTrack:[I;0,-1,{ZC - ZP2}],TargetDirection:0b}}")
 write("place", P)
 
 SCHED = ("{Entries:["
@@ -260,13 +303,17 @@ segt = ["# 32-block piece with terminal platform"]
 guideway(0, SEG - 1, segt, clear_z0=ZP1)
 platform(0, SEG - 1, segt)
 write("segment_terminal", segt)
-write("finish", [
-    "# at the new head (= 1 block past the end of the track)",
-    f"fill ~ ~0 ~{ZC - 1} ~ ~2 ~{ZC + 1} minecraft:yellow_concrete",
-    f"setblock ~ ~3 ~{ZC} minecraft:redstone_lamp[lit=true]",
-    f"setblock ~-20 ~1 ~{ZP2} create:track_station{{TargetTrack:[I;0,-1,{ZC - ZP2}],TargetDirection:0b}}",
-    f"setblock ~-24 ~2 ~{ZP2} minecraft:oak_sign[rotation=4]{{front_text:{{messages:['\"\"','\"MAGLEV EAST\"','\"\"','\"\"']}}}}",
-])
+br = ["# footbridge + giant board, anchored at its west end"]
+bridge(0, br)
+write("bridge", br)
+fin = ["# at the new head (= 1 block past the end of the track)"]
+for k in range(TRACKS):
+    dz = DZ * k
+    fin += [f"fill ~ ~0 ~{ZC - 1 + dz} ~ ~2 ~{ZC + 1 + dz} minecraft:yellow_concrete",
+            f"setblock ~ ~3 ~{ZC + dz} minecraft:redstone_lamp[lit=true]",
+            f"setblock ~-20 ~1 ~{ZP2 + dz} create:track_station{{TargetTrack:[I;0,-1,{ZC - ZP2}],TargetDirection:0b}}"]
+fin.append(f"setblock ~-24 ~2 ~{ZP2} minecraft:oak_sign[rotation=4]{{front_text:{{messages:['\"\"','\"MAGLEV EAST\"','\"\"','\"\"']}}}}")
+write("finish", fin)
 write("tick", [
     "# magnetic sparks under every train = levitation look",
     "execute as @e[type=create:carriage_contraption] at @s run particle minecraft:electric_spark ~ ~0.3 ~ 6 0.05 0.6 0 8",
@@ -274,7 +321,7 @@ write("tick", [
 os.makedirs(os.path.join(ROOT, "data", "minecraft", "tags", "function"), exist_ok=True)
 open(os.path.join(ROOT, "data", "minecraft", "tags", "function", "tick.json"), "w").write('{"values":["maglevtrain:tick"]}\n')
 open(os.path.join(ROOT, "pack.mcmeta"), "w").write('{ "pack": { "pack_format": 48, "description": "Maglev line builder - /function maglevtrain:build" } }\n')
-print("train", LEN, "long,", len(T), "blocks; cars", [(c[0], c[1]) for c in CARS], "bogeys", [c[4] for c in CARS],
+print("tracks", TRACKS, "bridge x", BRIDGE_X, "train", LEN, "long,", len(T), "blocks; cars", [(c[0], c[1]) for c in CARS], "bogeys", [c[4] for c in CARS],
       "station x", STATION_X, "conductor seat x", CONDUCTOR_SEAT, "place cmds", len(P))
 
 # ---------------- preview ----------------

@@ -1,4 +1,5 @@
 {
   "key.maglevfix.menu": "Open Maglev menu",
-  "key.categories.maglevfix": "Maglev Rail"
+  "key.categories.maglevfix": "Maglev Rail",
+  "block.maglevfix.departure_board": "Departure Board"
 }
