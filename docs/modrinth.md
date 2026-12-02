@@ -1,0 +1,46 @@
+# Maglev Rail
+
+**A Create addon that builds whole maglev railway networks for you** - stations, floating bullet trains, elevated guideway, autopilot, departure boards and a phone journey planner.
+
+Stand somewhere, press **N**, click **Build here**. A few minutes later you have a working maglev network.
+
+## Features
+
+### 🚉 Maglev Interchange - 5 trains
+The first station has **5 platforms**: 3 main-line tracks straight ahead (Local, Express, Local) plus a branch curving **left** and a branch curving **right**, each with its own stations and terminus.
+
+### 🚄 Floating bullet trains
+**2-8 cars**, styled after Japan's L0 Series: long nose, big windows, walk-through gangways, seats, and doors that open at every stop. Up to **360 km/h**.
+
+### 🤖 Autopilot
+Press **Start** and every train runs back and forth by itself with a fixed stop time at each station. A watchdog keeps them running.
+
+### ✏️ Edit your line any time
+- Change **train length live** - platforms grow to fit, trains set off again by themselves
+- **Add stations**, extend the line, rename stations
+- **Stop all** (stays stopped), **Resume**, **Return to start**
+- **Repair**, **Rebuild** (delete + build again in one click), **Remove**
+
+### 📐 Plan before you build
+Length, any number of stations, train cars, direction, **curves** (left/right bends) and **branches** on/off - then **preview** the route as glowing particles with a terrain check.
+
+### 📱 Maglev Phone
+Every player gets one: lock screen, home screen and apps - live **departures**, **plan a trip** (which platform, when it leaves, ride time), **live map**, **trains**, **compass to any station**, **stop alerts** that wake you before your stop, stats, weather and settings.
+
+### 📋 Stations that feel real
+Giant departure boards on footbridges, platform boards, platform screens with arrival countdowns, an on-train screen with next stop and arrival time, chimes and a maglev hum.
+
+### 🛡️ Built to last
+Explosion-proof guideway (creepers, TNT, ghasts, withers), nothing falls onto the track, **Lite mode** for slower PCs, and a built-in update checker.
+
+## Requirements
+- Minecraft **1.21.1**, **NeoForge** 21.1+
+- **Create** 6.0+
+- **Alex's Caves** 2.0+ (with Citadel)
+- Install on the **server and every client**
+
+## Riding minecarts on Alex's Caves levitation rails?
+That's a separate Alex's Caves bug, fixed by our small companion mod **Maglev Rails Fix** (optional, works alongside this one).
+
+---
+Source, issues and full command list: https://github.com/jjtjtyt6644/Maglev-Rail

@@ -301,6 +301,9 @@ segt = ["# 32-block piece with terminal platform"]
 guideway(0, SEG - 1, segt, clear_z0=ZP1)
 platform(0, SEG - 1, segt)
 write("segment_terminal", segt)
+pp = ["# platform only (never touches the track) - used to lengthen platforms on a running line"]
+platform(0, SEG - 1, pp)
+write("platform_piece", pp)
 clr = ["# remove a 32-block piece of the line (guideway, platforms, bridges, boards) and the piers under it"]
 _F = chunked(clr.append)
 _F(0, -2, ZP1 - 1, SEG - 1, CLEAR_UP + 3, ZMAX + 1, "air")
@@ -333,6 +336,9 @@ for num in (4, 5):
     guideway(0, SEG - 1, bt, clear_z0=ZP1)
     platform(0, SEG - 1, bt)
     write(f"br{num}_segment_terminal", bt)
+    bpp = [f"# branch (platform {num}) platform only - never touches the track"]
+    platform(0, SEG - 1, bpp)
+    write(f"br{num}_platform", bpp)
 bs = ["# branch: one 32-block piece of single-track guideway"]
 guideway(0, SEG - 1, bs)
 write("br_segment", bs)

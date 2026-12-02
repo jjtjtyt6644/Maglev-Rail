@@ -58,7 +58,7 @@ public final class BuilderJob extends SavedData {
         int num;                  // platform number: 4 = left branch, 5 = right branch
         Route route;
         int phase;                // 0 waiting for the main line, 1 start section, 2 laying track, 3 done
-        int x, left, total, corner = -1, cornerCol, clearX = Integer.MIN_VALUE;
+        int x, left, total, stopEvery, corner = -1, cornerCol, clearX = Integer.MIN_VALUE;
         String endName;
         int track() { return num - 1; }
         int turn() { return num == 4 ? -1 : 1; }
@@ -85,6 +85,12 @@ public final class BuilderJob extends SavedData {
         for (Station st : stations) if (!st.twin && st.track == track && st.name.equals(name)) return st;
         return null;
     }
+    /** a branch station marker the branch builder hasn't laid the track for yet */
+    private boolean branchHeadNear(Station st) {
+        for (Branch b : branches) if (b.track() == st.track) return b.phase < 3 && su(st) >= b.x - SEG;
+        return false;
+    }
+
     boolean branchesDone() { return branches.stream().allMatch(b -> b.phase == 3); }
 
     private String dim = Level.OVERWORLD.location().toString();
@@ -133,6 +139,9 @@ public final class BuilderJob extends SavedData {
     private boolean clearing;
     /** the autopilot is switched on for this line (Start) - the watchdog keeps it that way */
     private boolean autopilot;
+    /** Stop all is on: every train is held still (re-checked every 5 s) until Resume */
+    boolean halted;
+    static void setHalted(MinecraftServer s, boolean on) { BuilderJob j = get(s); j.halted = on; j.setDirty(); }
     public static void setAutopilot(MinecraftServer s, boolean on) { BuilderJob j = get(s); j.autopilot = on; j.setDirty(); }
     boolean autopilotOn() { return autopilot && hasLine && !clearing; }   // (x can be negative, so it can't double as the on/off flag)
 
@@ -170,9 +179,25 @@ public final class BuilderJob extends SavedData {
     }
 
     /** Remove the whole line: trains first (MaglevStart), then the blocks, piece by piece like building. */
+    /** after removing, build the same line again at the same spot (Rebuild button) */
+    private boolean rebuildAfter;
+    private int rebuildDir;
+
+    public static String startRebuild(MinecraftServer s) {
+        BuilderJob j = get(s);
+        if (!j.hasLine) return "There's no line to rebuild.";
+        String err = startRemoval(s);
+        if (err != null) return err;
+        j.rebuildAfter = true; j.rebuildDir = j.dir;
+        j.setDirty();
+        broadcast(s, "Rebuilding: clearing everything first, then the line is built again right here.", ChatFormatting.YELLOW);
+        return null;
+    }
+
     public static String startRemoval(MinecraftServer s) {
         BuilderJob j = get(s);
         if (!j.hasLine) return "There's no line to remove.";
+        if (j.clearing) return "Already removing the line.";
         j.left = 0; j.phase = 0; j.staggerTrack = -1;
         j.release(s);
         j.clearing = true;
@@ -183,33 +208,67 @@ public final class BuilderJob extends SavedData {
         return null;
     }
 
+    /** removal runs several pieces per builder tick, so it's quick */
     private void clearStep(MinecraftServer s) {
+        long t0 = System.nanoTime();   // quick, but never more than ~15 ms of a tick (no server hangs)
+        for (int i = 0; i < 8 && clearing && System.nanoTime() - t0 < 15_000_000L; i++) if (!clearPiece(s)) break;
+    }
+
+    /** ask for the chunks of a stretch; true once they're all loaded (no blocking load on the server thread) */
+    private static boolean chunksReady(ServerLevel lvl, Route r, int u0, int u1, int span) {
+        boolean[] ok = {true};
+        r.chunks(u0, u1, -2, span, (cx, cz) -> { lvl.setChunkForced(cx, cz, true); if (!lvl.hasChunk(cx, cz)) ok[0] = false; });
+        return ok[0];
+    }
+    private static void unforce(ServerLevel lvl, Route r, int u0, int u1, int span) {
+        r.chunks(u0, u1, -2, span, (cx, cz) -> lvl.setChunkForced(cx, cz, false));
+    }
+
+    /** clear one piece; false = waiting for chunks to load (try again next tick) */
+    private boolean clearPiece(MinecraftServer s) {
         ServerLevel lvl = level(s);
-        if (lvl == null) { clearing = false; return; }
-        int c = route.cornerAt(clearX);
-        if (c >= 0) {   // a corner: clear it a few columns at a time, then carry on after it
-            if (Corner.build(lvl, route, c, cornerCol, true)) { cornerCol = 0; clearX = route.legs.get(c + 1).shift; }
-            else cornerCol += Corner.COLS;
+        if (lvl == null) { clearing = false; return false; }
+        if (clearX <= clearEnd) {
+            int c = route.cornerAt(clearX);
+            if (c >= 0) {   // a corner: clear it a few columns at a time, then carry on after it
+                if (Corner.build(lvl, route, c, cornerCol, true)) { cornerCol = 0; clearX = route.legs.get(c + 1).shift; }
+                else cornerCol += Corner.COLS;
+                setDirty();
+                return true;
+            }
+            if (!chunksReady(lvl, route, clearX - 1, clearX + SEG, Z_SPAN)) return false;
+            place(s, lvl, "clear", clearX, 0, 0);
+            sweepU(s, lvl, clearX, clearX + SEG);
+            unforce(lvl, route, clearX - 1, clearX + SEG, Z_SPAN);
+            clearX += SEG;
             setDirty();
-            return;
+            return true;
         }
-        route.chunks(clearX - 1, clearX + SEG, -2, Z_SPAN, (cx, cz) -> lvl.getChunk(cx, cz));
-        place(s, lvl, "clear", clearX, 0, 0);
-        sweepU(s, lvl, clearX, clearX + SEG);
-        clearX += SEG;
-        if (clearX > clearEnd) {
-            if (clearBranchStep(s, lvl)) { setDirty(); return; }   // then the branch lines
+        {
+            int bs = clearBranchStep(s, lvl);
+            if (bs > 0) { setDirty(); return bs == 1; }   // then the branch lines
             clearing = false;
             branches.clear();
             for (Station st : stations) lvl.setChunkForced(st.x >> 4, st.z >> 4, false);
             stations.clear(); skips.clear();
             hasLine = false; built = 0; left = 0;
+            if (rebuildAfter) {   // Rebuild: same spot, same direction, current plan
+                rebuildAfter = false;
+                ServerLevel l0 = level(s);
+                if (l0 != null) {
+                    start(s.createCommandSourceStack().withLevel(l0).withPosition(net.minecraft.world.phys.Vec3.atLowerCornerOf(new BlockPos(ox, oy, oz))).withPermission(2),
+                            new BlockPos(ox, oy, oz), rebuildDir);
+                    return false;
+                }
+            }
             broadcast(s, "Line removed. You can build a new one.", ChatFormatting.GREEN);
         }
         setDirty();
+        return false;
     }
-    /** remove the branch lines piece by piece; false when there's nothing left to clear */
-    private boolean clearBranchStep(MinecraftServer s, ServerLevel lvl) {
+
+    /** remove the branch lines piece by piece: 0 = nothing left, 1 = cleared something, 2 = waiting for chunks */
+    private int clearBranchStep(MinecraftServer s, ServerLevel lvl) {
         for (Branch b : branches) {
             if (b.route == null || b.phase == 0) continue;
             if (b.clearX == Integer.MIN_VALUE) b.clearX = -8;
@@ -219,14 +278,15 @@ public final class BuilderJob extends SavedData {
             if (c >= 0) {
                 if (Corner.build(lvl, b.route, c, cornerCol, true)) { cornerCol = 0; b.clearX = b.route.legs.get(c + 1).shift; }
                 else cornerCol += Corner.COLS;
-                return true;
+                return 1;
             }
-            b.route.chunks(b.clearX - 1, b.clearX + SEG, -2, b.route.span(), (cx, cz) -> lvl.getChunk(cx, cz));
+            if (!chunksReady(lvl, b.route, b.clearX - 1, b.clearX + SEG, b.route.span())) return 2;
             placeIn(s, lvl, b.route, "br_clear", b.clearX);
+            unforce(lvl, b.route, b.clearX - 1, b.clearX + SEG, b.route.span());
             b.clearX += SEG;
-            return true;
+            return 1;
         }
-        return false;
+        return 0;
     }
    // platform whose train gets its schedule later (spacing trains out)   // a couple more sweeps of the station section, for items that pop off late
     private boolean hasLine;
@@ -314,6 +374,13 @@ public final class BuilderJob extends SavedData {
         }
         return false;
     }
+    /** keep a stretch of a route loaded for a while (Create links new track up a tick after it's placed) */
+    void keepLoaded(ServerLevel lvl, Route r, int u0, int u1, int span, int ticks, MinecraftServer s) {
+        r.chunks(u0, u1, -1, span, (cx, cz) -> {
+            lvl.setChunkForced(cx, cz, true);
+            tempForced.merge(net.minecraft.world.level.ChunkPos.asLong(cx, cz), s.getTickCount() + ticks, Math::max);
+        });
+    }
     public static void markScheduleDirty(MinecraftServer s) { get(s).scheduleDirty = true; }
 
     /**
@@ -382,27 +449,46 @@ public final class BuilderJob extends SavedData {
         BuilderJob j = get(s);
         if (!j.isFinished()) return "Wait until the line is finished.";
         if (j.stations.stream().anyMatch(st -> st.c == Integer.MIN_VALUE)) return "This line was built before Maglev Rail 3.4 - rebuild it to change the train length.";
-        int max = maxCarsFor(j.platCars);
-        if (n < MIN_CARS || n > max) return "The platforms on this line fit " + MIN_CARS + " to " + max + " cars. For longer trains, remove the line and build it with more cars.";
+        int max = j.maxCarsAllowed();
+        if (n < MIN_CARS || n > max) return "Stations on this line are too close together for more than " + max + " cars. Use Rebuild with a longer line for longer trains.";
         ServerLevel lvl = j.level(s);
         if (lvl == null) return "The line's world isn't loaded.";
+        // the first and last stop of every route move with the train length (trains park at the very start / stop short of the end)
+        for (int k = 0; k < j.trackCount(); k++) {
+            java.util.List<Station> mk = j.mains(k);
+            if (mk.isEmpty()) continue;
+            int first = mk.get(0).c, last = mk.get(mk.size() - 1).c, endX = k < TRACKS ? j.x : j.branchFor(k).x;
+            for (Station st : j.stations) {
+                if (st.track != k) continue;
+                if (st.c == first) st.c = trainLen(n) / 2;
+                else if (st.c == last) st.c = endX - 20 - stationX(n) + trainLen(n) / 2;
+            }
+        }
+        // stations that stay exactly where they are must not be touched at all: Create keeps the old one registered
+        // there, so a re-placed block at the same spot never binds to the track (seen at the termini)
+        java.util.Map<Station, BlockPos> moveTo = new java.util.HashMap<>();
+        java.util.Set<Long> keep = new java.util.HashSet<>();   // (track, chainage) of markers that stay
+        for (Station st : j.stations) {
+            int cu = st.twin ? twinAt(st.c, n) : mainAt(st.c, n);
+            BlockPos np = j.routeFor(st.track).at(cu, st.y - j.oy, stationV(st.track) - (st.twin ? 1 : 0));
+            if (np.equals(st.pos())) keep.add(((long) st.track << 32) | (cu & 0xffffffffL));
+            else moveTo.put(st, np);
+        }
+        if (n > j.platCars) j.growPlatforms(s, lvl, n, keep);   // longer trains: longer platforms first
         net.minecraft.world.level.block.state.BlockState floor = net.minecraft.core.registries.BuiltInRegistries.BLOCK
                 .get(ResourceLocation.parse("minecraft:smooth_quartz")).defaultBlockState();
-        for (Station st : j.stations) {   // old markers become platform floor again
+        for (Station st : moveTo.keySet()) {   // old markers (of stations that move) become platform floor again
             BlockPos p = st.pos();
             lvl.getChunk(p);
             if (net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(lvl.getBlockState(p).getBlock()).getPath().equals("track_station")) lvl.setBlock(p, floor, 3);
         }
         j.cars = n;
-        for (Station st : j.stations) {
-            BlockPos np = j.routeFor(st.track).at(st.twin ? twinAt(st.c, n) : mainAt(st.c, n), st.y - j.oy, stationV(st.track) - (st.twin ? 1 : 0));
+        for (var e : moveTo.entrySet()) {   // moved stations: put down a little later (nameStations), never in the same tick
+            Station st = e.getKey();
+            BlockPos np = e.getValue();
             st.x = np.getX(); st.y = np.getY(); st.z = np.getZ();
-            st.named = false; st.placed = !st.twin;
-            if (!st.twin) {
-                lvl.getChunk(np);
-                j.placeLines(s, lvl, j.routeFor(st.track), java.util.List.of("setblock ~0 ~0 ~0 create:track_station{TargetTrack:[I;0,-1,4],TargetDirection:0b}"),
-                        mainAt(st.c, n), st.y - j.oy, stationV(st.track));
-            }
+            st.named = false;
+            st.placed = !st.twin && st.c == trainLen(n) / 2;   // the start station comes with the new train (placeTrains)
         }
         Frame f = j.frame();
         f.chunks(-4, trainLen(MAX_CARS) + 8, -1, Z_SPAN, (cx, cz) -> lvl.getChunk(cx, cz));
@@ -422,6 +508,65 @@ public final class BuilderJob extends SavedData {
         j.autopilot = false; j.scheduleDirty = true;
         j.setDirty();
         return null;
+    }
+
+    Branch branchFor(int track) { for (Branch b : branches) if (b.track() == track) return b; return null; }
+
+    /** the longest train (cars) whose platforms still fit between this line's stations and bends */
+    int maxCarsAllowed() {
+        int max = MIN_CARS;
+        for (int n = MIN_CARS + 1; n <= MAX_CARS; n++) {
+            int half = stopHalf(n);
+            boolean ok = stopEvery >= 2 * half + 64 && (!curves || half <= stopEvery / 2 - Route.ARC - SEG);
+            for (Branch b : branches) ok &= b.stopEvery >= 2 * half + 64;
+            if (ok) max = n;
+        }
+        return max;
+    }
+
+    /** make every platform long enough for n-car trains (centred stops), then put bridges, boards and signs back */
+    /** true if a 32-block piece at chainage u (on platform 'track''s route) contains a station marker that must stay */
+    private static boolean hitsKept(java.util.Set<Long> keep, int track, int u) {
+        for (long k : keep) if ((int) (k >> 32) == track) { int c = (int) k; if (c >= u - 1 && c <= u + SEG) return true; }
+        return false;
+    }
+
+    private void growPlatforms(MinecraftServer s, ServerLevel lvl, int n, java.util.Set<Long> keep) {
+        int half = stopHalf(n);
+        java.util.Set<Integer> done = new java.util.HashSet<>();
+        for (Station st : mains(0)) {
+            if (!done.add(st.c)) continue;
+            int from = Math.max(96, Math.floorDiv(st.c - half, SEG) * SEG), to = Math.min(x - 1, st.c + half);
+            boolean start = st == mains(0).get(0), end = st == mains(0).get(mains(0).size() - 1);
+            if (start) { from = 96; to = trainLen(n) + 8; }
+            if (end) { from = Math.floorDiv(x - 20 - stationX(n) - 8, SEG) * SEG; to = x - 1; }
+            for (int u = from; u <= to; u += SEG) {   // platform blocks only: re-laying track here would cut Create's track network
+                if (route.cornerAt(u) >= 0 || route.cornerAt(u + SEG - 1) >= 0) continue;
+                if (hitsKept(keep, 0, u) || hitsKept(keep, 1, u) || hitsKept(keep, 2, u)) continue;   // already has platform there
+                route.chunks(u - 1, u + SEG, -1, Z_SPAN, (cx, cz) -> lvl.getChunk(cx, cz));
+                place(s, lvl, "platform_piece", u, 0, 0);
+            }
+            if (!start) {
+                place(s, lvl, "bridge", st.c - 4, 0, 0);
+                placeLines(s, lvl, java.util.List.of("setblock ~-4 ~2 ~2 minecraft:oak_sign[rotation=4]{front_text:{messages:['\"\"','\"" + st.name.toUpperCase() + "\"','\"\"','\"\"']}}"), st.c, 0, 0);
+            }
+        }
+        if (x < SECTION + 1) return;
+        for (Branch b : branches) {
+            java.util.List<Station> mb = mains(b.track());
+            for (Station st : mb) {
+                boolean start = st == mb.get(0), end = st == mb.get(mb.size() - 1);
+                int from = start ? 96 : end ? Math.floorDiv(b.x - 20 - stationX(n) - 8, SEG) * SEG : Math.floorDiv(st.c - half, SEG) * SEG;
+                int to = start ? trainLen(n) + 8 : end ? b.x - 1 : st.c + half;
+                for (int u = from; u <= to; u += SEG) {
+                    if (b.route.cornerAt(u) >= 0 || b.route.cornerAt(u + SEG - 1) >= 0) continue;
+                    if (hitsKept(keep, b.track(), u)) continue;
+                    b.route.chunks(u - 1, u + SEG, -1, b.route.span(), (cx, cz) -> lvl.getChunk(cx, cz));
+                    placeIn(s, lvl, b.route, "br" + b.num + "_platform", u);
+                }
+            }
+        }
+        platCars = n;
     }
 
     /** Rename stop number 'index' (1 = Maglev West end). Updates Create's stations (both directions) and the sign. */
@@ -453,11 +598,25 @@ public final class BuilderJob extends SavedData {
     }
 
     private String nextName() {
-        // middle stations come from the plan (index 1..n-2); after that (extending the line) the default list
+        // middle stations come from the plan (index 1..n-2); after that (extending the line) a fresh name nobody uses yet
         int i = nextName + 1;
-        String n = i < planNames.size() - 1 ? planNames.get(i) : (nextName < NAMES.length ? NAMES[nextName] : "Maglev Stop " + (nextName + 1));
         nextName++;
-        return n;
+        return i < planNames.size() - 1 ? planNames.get(i) : freshName();
+    }
+
+    private static final String[] NAME_A = {"Magnet", "Flux", "Coil", "Ion", "Pulse", "Volt", "Arc", "Quartz", "Neon", "Cobalt", "Iron", "Copper", "Crystal", "Lumen"};
+    private static final String[] NAME_B = {"Park", "Cross", "Heights", "Quay", "Fields", "Gate", "Bridge", "Hill", "Square", "Bay"};
+
+    /** a nice station name that isn't on the line (or in the plan) yet */
+    String freshName() {
+        java.util.Set<String> used = new java.util.HashSet<>(planNames);
+        for (Station st : stations) used.add(st.name);
+        for (Branch b : branches) if (b.endName != null) used.add(b.endName);
+        for (String n : NAMES) if (!used.contains(n)) return n;
+        for (String b : NAME_B) for (String a : NAME_A) if (!used.contains(a + " " + b)) return a + " " + b;
+        int k = 1;
+        while (used.contains("Maglev Stop " + k)) k++;
+        return "Maglev Stop " + k;
     }
 
     private static BuilderJob get(MinecraftServer s) {
@@ -504,20 +663,33 @@ public final class BuilderJob extends SavedData {
         broadcast(src.getServer(), "Loading the terrain for the station... (a few seconds)", ChatFormatting.GRAY);
     }
 
-    public static boolean more(MinecraftServer s) {
+    public static boolean more(MinecraftServer s) { return more(s, MORE, false); }
+
+    /**
+     * Extend the line by 'blocks'. The old end becomes a normal stop with a fresh name (sign and trains updated) and
+     * the new end keeps the end name. oneStation: no extra stops on the way - exactly one new station at the end.
+     */
+    public static boolean more(MinecraftServer s, int blocks, boolean oneStation) {
         BuilderJob j = get(s);
-        if (!j.hasLine) return false;
-        j.left += MORE;
-        // the old end station becomes a normal stop; the new end will be the new 'Maglev East'
-        String renamed = null;
-        for (Station st : j.stations) if (st.name.equals(j.endName)) {
-            if (renamed == null) renamed = j.nextName();
-            st.name = renamed; st.named = false;
-        }
+        if (!j.hasLine || j.clearing) return false;
+        j.left += blocks;
+        j.noMidStops = oneStation;
+        java.util.List<Station> m0 = j.mains(0);
+        int endIdx = -1;
+        for (int i = 0; i < m0.size(); i++) if (m0.get(i).name.equals(j.endName)) endIdx = i + 1;
+        if (endIdx > 0) rename(s, endIdx, j.freshName());
         j.setDirty();
-        broadcast(s, "Extending the line another " + MORE + " blocks...", ChatFormatting.WHITE);
+        broadcast(s, oneStation ? "Adding a station " + String.format("%.1f", blocks / 1000.0) + " km further on..." : "Extending the line another " + String.format("%.1f", blocks / 1000.0) + " km...", ChatFormatting.WHITE);
         return true;
     }
+
+    /** /maglev addstation: one more station at the end, the normal station spacing further on */
+    public static boolean addStation(MinecraftServer s) {
+        BuilderJob j = get(s);
+        return more(s, Math.max(640, j.stopEvery / SEG * SEG), true);
+    }
+    /** extending with exactly one new (end) station - no stops in between */
+    private boolean noMidStops;
 
     public static void stop(MinecraftServer s) {
         BuilderJob j = get(s);
@@ -557,12 +729,13 @@ public final class BuilderJob extends SavedData {
             }
         }
         MaglevStart.tickRetry(s);
-        if (s.getTickCount() % 100 == 0 && j.autopilotOn()) MaglevStart.watchdog(s, j);
+        if (s.getTickCount() % 100 == 0 && j.halted) MaglevStart.holdAll(s);   // Stop all stays stopped
+        else if (s.getTickCount() % 100 == 0 && j.autopilotOn()) MaglevStart.watchdog(s, j);
         if (j.phase == 1) j.prepare(s);
         else if (j.left > 0) j.step(s);
         if (s.getTickCount() % 20 == 0) {
             j.nameStations(s);
-            if (j.scheduleDirty && j.stations.stream().allMatch(st -> st.named && st.placed)) {
+            if (j.scheduleDirty && !j.halted && j.stations.stream().allMatch(st -> st.named && st.placed)) {
                 int n = MaglevStart.refreshLine(s, j);
                 j.scheduleDirty = MaglevStart.lastDeferred > 0;   // a moving train takes the new stops at its next station
                 if (n > 0) broadcast(s, "Autopilot updated on " + n + " train" + (n == 1 ? "" : "s") + ".", ChatFormatting.GRAY);
@@ -580,7 +753,7 @@ public final class BuilderJob extends SavedData {
             lvl.setChunkForced(p.getX() >> 4, p.getZ() >> 4, true);   // keep it loaded until placed + named
             if (!lvl.isLoaded(p)) continue;
             if (!st.placed) {   // twin (faces the other way, one row over) or a main marker the builder has now passed
-                if (left > 0 && su(st) >= x - SEG) continue;   // the next track piece would wipe it
+                if (st.track < TRACKS ? left > 0 && su(st) >= x - SEG : branchHeadNear(st)) continue;   // the next track piece would wipe it
                 placeLines(s, lvl, routeFor(st.track), java.util.List.of(st.twin ? "setblock ~0 ~0 ~0 create:track_station{TargetTrack:[I;0,-1,5],TargetDirection:1b}"
                                 : "setblock ~0 ~0 ~0 create:track_station{TargetTrack:[I;0,-1,4],TargetDirection:0b}"),
                         su(st), st.y - oy, sv(st));
@@ -663,8 +836,9 @@ public final class BuilderJob extends SavedData {
     /** one step of building a branch line: start section + train, then 32-block pieces, one bend, the terminus */
     private void branchStep(MinecraftServer s, ServerLevel lvl, Branch b) {
         Route r = b.route;
-        if (b.phase == 0) {   // set off: length about half the main line
-            b.total = Math.max(768, ((total + SECTION) / 2) / SEG * SEG - SECTION);
+        if (b.phase == 0) {   // set off: about 3/4 of the main line, 4 stations (start, 2 on the way, terminus)
+            b.total = Math.max(1792, ((total + SECTION) * 3 / 4) / SEG * SEG - SECTION);
+            b.stopEvery = Math.max(640, Math.round((b.total + SECTION) / 3f / SEG) * SEG);
             b.phase = 1;
             broadcast(s, "Main line done - now the " + (b.num == 4 ? "left" : "right") + " branch (platform " + b.num + ")...", ChatFormatting.GRAY);
         }
@@ -706,7 +880,15 @@ public final class BuilderJob extends SavedData {
         }
         r.chunks(b.x, b.x + AHEAD, -1, r.span(), (cx, cz) -> lvl.setChunkForced(cx, cz, true));
         r.chunks(b.x - 1, b.x + SEG, -1, r.span(), (cx, cz) -> lvl.getChunk(cx, cz));
-        placeIn(s, lvl, r, b.left <= terminal() ? "br" + b.num + "_segment_terminal" : "br_segment", b.x);
+        boolean stopZone = inStopZone(b.x - SECTION, b.left, b.stopEvery, cars);
+        placeIn(s, lvl, r, b.left <= terminal() || stopZone ? "br" + b.num + "_segment_terminal" : "br_segment", b.x);
+        if (stopZone && b.x > SECTION && b.x % b.stopEvery == 0) {   // a station on the branch
+            String name = freshName();
+            addBranchStop(b, name, b.x);
+            for (Station st : stations) if (st.track == b.track() && st.c == b.x) st.placed = st.placed && st.twin;   // main marker: after the track is there
+            placeLines(s, lvl, r, java.util.List.of("setblock ~-4 ~2 ~2 minecraft:oak_sign[rotation=4]{front_text:{messages:['\"\"','\"" + name.toUpperCase() + "\"','\"\"','\"\"']}}"), b.x, 0, 0);
+            broadcast(s, "New station on the " + (b.num == 4 ? "left" : "right") + " branch: " + name, ChatFormatting.AQUA);
+        }
         r.chunks(b.x - SEG, b.x - 2, -1, r.span(), (cx, cz) -> lvl.setChunkForced(cx, cz, false));
         b.x += SEG; b.left -= SEG;
         if (b.left <= 0) {   // terminus
@@ -799,8 +981,8 @@ public final class BuilderJob extends SavedData {
         route.chunks(x, x + AHEAD, -1, Z_SPAN, (cx, cz) -> lvl.setChunkForced(cx, cz, true));
         // every chunk this piece touches must be fully loaded
         route.chunks(x - 1, x + SEG, -1, Z_SPAN, (cx, cz) -> lvl.getChunk(cx, cz));
-        place(s, lvl, left <= terminal() || inStopZone(built) ? "segment_terminal" : "segment", x, 0, 0);
-        if (built > 0 && (built + SECTION) % stopEvery == 0 && inStopZone(built)) {      // a stop: station right at this piece's start
+        place(s, lvl, left <= terminal() || (!noMidStops && inStopZone(built)) ? "segment_terminal" : "segment", x, 0, 0);
+        if (!noMidStops && built > 0 && (built + SECTION) % stopEvery == 0 && inStopZone(built)) {      // a stop: station right at this piece's start
             String name = nextName();
             java.util.List<String> st = new java.util.ArrayList<>();
             st.add("setblock ~-4 ~2 ~2 minecraft:oak_sign[rotation=4]{front_text:{messages:['\"\"','\"" + name.toUpperCase() + "\"','\"\"','\"\"']}}");
@@ -816,6 +998,7 @@ public final class BuilderJob extends SavedData {
         if (built % 1024 == 0) broadcast(s, built + " blocks of guideway laid", ChatFormatting.GRAY);
         if (left <= 0) {
             left = 0;
+            noMidStops = false;
             place(s, lvl, "finish", x, 0, 0);   // includes the end markers, 20 blocks back
             int endCentre = x - 20 - stationX() + trainLen() / 2;
             addStop(endName, endCentre, 1, 2);
@@ -903,6 +1086,8 @@ public final class BuilderJob extends SavedData {
         tag.put("Stations", list);
         tag.putBoolean("V3", true);
         tag.putBoolean("Autopilot", autopilot);
+        tag.putBoolean("Halted", halted);
+        tag.putBoolean("RebuildAfter", rebuildAfter); tag.putInt("RebuildDir", rebuildDir);
         CompoundTag sk = new CompoundTag();
         skips.forEach((k, set) -> {
             net.minecraft.nbt.ListTag l = new net.minecraft.nbt.ListTag();
@@ -918,7 +1103,7 @@ public final class BuilderJob extends SavedData {
         net.minecraft.nbt.ListTag bl = new net.minecraft.nbt.ListTag();
         for (Branch b : branches) {
             CompoundTag t = new CompoundTag();
-            t.putInt("Num", b.num); t.putInt("Phase", b.phase); t.putInt("X", b.x); t.putInt("Left", b.left); t.putInt("Total", b.total);
+            t.putInt("Num", b.num); t.putInt("Phase", b.phase); t.putInt("X", b.x); t.putInt("Left", b.left); t.putInt("Total", b.total); t.putInt("StopEvery", b.stopEvery);
             t.putInt("Corner", b.corner); t.putInt("CornerCol", b.cornerCol); t.putInt("ClearX", b.clearX); t.putString("End", b.endName);
             t.putInt("OY", b.route.oy); t.put("Legs", b.route.save());
             bl.add(t);
@@ -947,7 +1132,7 @@ public final class BuilderJob extends SavedData {
         for (net.minecraft.nbt.Tag t0 : tag.getList("Branches", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
             CompoundTag t = (CompoundTag) t0;
             Branch b = new Branch();
-            b.num = t.getInt("Num"); b.phase = t.getInt("Phase"); b.x = t.getInt("X"); b.left = t.getInt("Left"); b.total = t.getInt("Total");
+            b.num = t.getInt("Num"); b.phase = t.getInt("Phase"); b.x = t.getInt("X"); b.left = t.getInt("Left"); b.total = t.getInt("Total"); b.stopEvery = t.contains("StopEvery") ? t.getInt("StopEvery") : 1 << 20;
             b.corner = t.getInt("Corner"); b.cornerCol = t.getInt("CornerCol"); b.clearX = t.getInt("ClearX"); b.endName = t.getString("End");
             b.route = new Route(0, t.getInt("OY"), 0, 0);
             b.route.tracks = 1;
@@ -975,6 +1160,8 @@ public final class BuilderJob extends SavedData {
             j.skips.put(Integer.parseInt(k), set);
         }
         j.autopilot = tag.getBoolean("Autopilot");
+        j.halted = tag.getBoolean("Halted");
+        j.rebuildAfter = tag.getBoolean("RebuildAfter"); j.rebuildDir = tag.getInt("RebuildDir");
         j.clearX = tag.getInt("ClearX"); j.clearEnd = tag.getInt("ClearEnd"); j.clearing = tag.getBoolean("Clearing");
         if (!tag.contains("Dir") && j.clearing) { j.clearX -= j.ox; j.clearEnd -= j.ox; }
         if (tag.contains("PlanKm")) {

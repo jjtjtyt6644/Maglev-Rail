@@ -123,6 +123,14 @@ public final class MaglevCommands {
                 .then(Commands.literal("cars").requires(OP)
                         .then(Commands.argument("cars", com.mojang.brigadier.arguments.IntegerArgumentType.integer(BuilderJob.MIN_CARS, BuilderJob.MAX_CARS))
                                 .executes(c -> MaglevStart.resize(c.getSource(), com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "cars")))))
+                .then(Commands.literal("rebuild").requires(OP)
+                        .then(Commands.literal("confirm").executes(c -> MaglevStart.rebuild(c.getSource())))
+                        .executes(c -> { c.getSource().sendFailure(Component.literal("This deletes all tracks and trains and builds the line again. Type /maglev rebuild confirm")); return 0; }))
+                .then(Commands.literal("addstation").requires(OP).executes(c -> {
+                    if (BuilderJob.addStation(c.getSource().getServer())) return 1;
+                    c.getSource().sendFailure(Component.literal("No maglev line yet - use /maglev build first."));
+                    return 0;
+                }))
                 .then(Commands.literal("more").requires(OP).executes(c -> {
                     if (BuilderJob.more(c.getSource().getServer())) return 1;
                     c.getSource().sendFailure(Component.literal("No maglev line yet - use /maglev build first."));

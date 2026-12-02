@@ -117,8 +117,9 @@ public final class MaglevData {
         plan.addProperty("curves", j.planCurves);
         plan.addProperty("branches", j.planBranches);
         plan.addProperty("lineCars", j.cars);
-        plan.addProperty("maxCars", BuilderJob.maxCarsFor(j.platCars));
+        plan.addProperty("maxCars", j.maxCarsAllowed());
         plan.addProperty("finished", j.isFinished());
+        plan.addProperty("halted", j.halted);
         plan.addProperty("dir", j.planDir < 0 ? "facing" : Frame.NAMES[j.planDir]);
         JsonArray names = new JsonArray();
         for (String n : j.planNames) names.add(n);

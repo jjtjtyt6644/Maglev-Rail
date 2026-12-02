@@ -373,13 +373,27 @@ public class MaglevScreen extends Screen {
         }
     }
 
+    private boolean hasLine() { JsonObject l = obj("line"); return l.has("has") && l.get("has").getAsBoolean(); }
+    private long rebuildArmed;
+
     private int drawBuild(GuiGraphics g, int mx, int my, int x, int y, int w) {
         if (!op()) return opOnly(g, x, y, w, "Planning and building lines");
+        if (hasLine()) y = drawLine(g, mx, my, x, y, w) + 18;   // after building: edit the line first
+        y = drawPlan(g, mx, my, x, y, w);
+        if (!hasLine()) {
+            rr(g, x, y + 4, w, 26, R, CARD);
+            label(g, "No line yet - set it up above and press Build here.", x + PAD, y + 13, MUTED);
+            y += 30;
+        }
+        return y;
+    }
+
+    private int drawPlan(GuiGraphics g, int mx, int my, int x, int y, int w) {
         JsonObject plan = obj("plan");
         int km = plan.has("km") ? plan.get("km").getAsInt() : 8, n = plan.has("stations") ? plan.get("stations").getAsInt() : 5;
         int cars = plan.has("cars") ? plan.get("cars").getAsInt() : 4;
         // plan card: 2 x 2 settings
-        section(g, "Plan", x, y);
+        section(g, hasLine() ? "Plan a new line  ·  for Rebuild or another spot" : "Plan your line", x, y);
         y += 12;
         int half = (w - 3 * PAD) / 2, c1 = x + PAD, c2 = x + 2 * PAD + half;
         rr(g, x, y, w, PAD * 2 + 20 * 3 + GAP * 2, R, CARD);
@@ -437,43 +451,57 @@ public class MaglevScreen extends Screen {
         button(g, mx, my, x + 2 * (bw + GAP), y, bw, ROW, "Build here", OK, () -> { savePlanNames(); cmd("maglev build", "Building..."); });
         y += ROW + 16;
 
-        // the current line
-        section(g, "Current line", x, y);
-        y += 12;
-        JsonObject l = obj("line");
-        boolean has = l.has("has") && l.get("has").getAsBoolean();
+        return y - 16;
+    }
+
+    /** Edit your line: live train size, add stations, extend, repair, stop/resume, rebuild, remove */
+    private int drawLine(GuiGraphics g, int mx, int my, int x, int y, int w) {
+        JsonObject plan = obj("plan"), l = obj("line");
         boolean prep = l.has("preparing") && l.get("preparing").getAsBoolean();
         int built = (int) num(l, "built"), left = (int) num(l, "left");
         boolean removing = data.has("removing") && data.get("removing").getAsBoolean();
         boolean fin = plan.has("finished") && plan.get("finished").getAsBoolean();
-        rr(g, x, y, w, 30 + ROW + PAD + (fin ? 28 : 0), R, CARD);
-        String status = removing ? "Removing the line..." : !has ? "No line yet" : prep ? "Loading terrain..." : left > 0 ? String.format("Building  ·  %.1f km laid", built / 1000.0) : String.format("Finished  ·  %.1f km", built / 1000.0);
-        label(g, status, x + PAD, y + 9, left > 0 ? ACCENT : TEXT);
-        rr(g, x + PAD, y + 21, w - 2 * PAD, 4, 2, INSET);
-        if (has) { float p = left > 0 ? built / (float) (built + left) : 1f; rr(g, x + PAD, y + 21, Math.max(4, (int) ((w - 2 * PAD) * p)), 4, 2, left > 0 ? ACCENT : OK); }
-        int lb = (w - 2 * PAD - 3 * 6) / 4, ly = y + 32;
-        boolean armed = System.currentTimeMillis() - removeArmed < 3000;
-        button(g, mx, my, x + PAD, ly, lb, ROW - 2, "Repair", ACCENT, () -> cmd("maglev check", "Checking..."));
-        button(g, mx, my, x + PAD + (lb + 6), ly, lb, ROW - 2, "+4 km", ACCENT, () -> cmd("maglev more", "Extending..."));
-        button(g, mx, my, x + PAD + 2 * (lb + 6), ly, lb, ROW - 2, "Pause", WARN, () -> cmd("maglev stop", "Paused"));
-        button(g, mx, my, x + PAD + 3 * (lb + 6), ly, lb, ROW - 2, armed ? "Sure?" : "Remove", RED, () -> {
+        boolean halted = plan.has("halted") && plan.get("halted").getAsBoolean();
+        int stations = arr("stations").size(), trains = arr("trainList").size();
+        section(g, "Edit your line", x, y);
+        y += 12;
+        int h = PAD * 2 + 26 + (20 + GAP) * 3 + 2;
+        rr(g, x, y, w, h, R, CARD);
+        String status = removing ? "Removing..." : prep ? "Loading terrain..." : !fin ? String.format("Building  ·  %.1f km laid", built / 1000.0)
+                : String.format("%.1f km  ·  %d stations  ·  %d trains%s", built / 1000.0, stations, trains, halted ? "  ·  stopped" : "");
+        label(g, status, x + PAD, y + PAD, !fin ? ACCENT : halted ? WARN : TEXT);
+        rr(g, x + PAD, y + PAD + 13, w - 2 * PAD, 4, 2, INSET);
+        float p = fin ? 1f : built / (float) Math.max(1, built + left);
+        rr(g, x + PAD, y + PAD + 13, Math.max(4, (int) ((w - 2 * PAD) * p)), 4, 2, fin ? OK : ACCENT);
+        int half = (w - 3 * PAD) / 2, c1 = x + PAD, c2 = x + 2 * PAD + half;
+        int r1 = y + PAD + 26, r2 = r1 + 20 + GAP, r3 = r2 + 20 + GAP;
+        // row 1: train length (live) + stations
+        int lc = plan.has("lineCars") ? plan.get("lineCars").getAsInt() : 4, maxC = plan.has("maxCars") ? plan.get("maxCars").getAsInt() : 8;
+        stepper(g, mx, my, c1, r1, half, "Train cars" + (fin ? "" : "  (when built)"), String.valueOf(lc),
+                () -> { if (!fin) notify("Wait until the line is finished", WARN); else if (lc > 2) cmd("maglev cars " + (lc - 1), "Trains: " + (lc - 1) + " cars"); },
+                () -> { if (!fin) notify("Wait until the line is finished", WARN); else if (lc < maxC) cmd("maglev cars " + (lc + 1), "Trains: " + (lc + 1) + " cars - platforms grow to fit"); else notify("Stations are too close for longer trains here", WARN); });
+        int ab = (half - 8) / 2;
+        button(g, mx, my, c2, r1, ab, 20, "+ Add station", OK, () -> cmd("maglev addstation", "Adding a station at the end"));
+        button(g, mx, my, c2 + ab + 8, r1, ab, 20, "+4 km", ACCENT, () -> cmd("maglev more", "Extending 4 km"));
+        // row 2: running the trains
+        int qb = (w - 2 * PAD - 3 * 6) / 4;
+        button(g, mx, my, c1, r2, qb, 20, "▶ Start", OK, () -> { if (fin) cmd("maglev start", "Starting"); else notify("Trains can start once the line is finished", WARN); });
+        button(g, mx, my, c1 + (qb + 6), r2, qb, 20, halted ? "Resume" : "■ Stop all", halted ? OK : RED, () -> cmd(halted ? "maglev resume" : "maglev halt", halted ? "Trains resumed" : "All trains stopped - they stay stopped"));
+        button(g, mx, my, c1 + 2 * (qb + 6), r2, qb, 20, "↺ To start", WARN, () -> cmd("maglev return", "Trains returning to the first station"));
+        button(g, mx, my, c1 + 3 * (qb + 6), r2, qb, 20, "Repair", ACCENT, () -> cmd("maglev check", "Checking the line"));
+        // row 3: big changes (click twice)
+        boolean rArm = System.currentTimeMillis() - rebuildArmed < 3000, dArm = System.currentTimeMillis() - removeArmed < 3000;
+        int bb = (w - 2 * PAD - 6) / 2;
+        button(g, mx, my, c1, r3, bb, 20, rArm ? "Sure? Click again" : "⟳ Rebuild (delete + build again)", WARN, () -> {
+            if (System.currentTimeMillis() - rebuildArmed < 3000) { rebuildArmed = 0; cmd("maglev rebuild confirm", "Rebuilding the whole line"); }
+            else { rebuildArmed = System.currentTimeMillis(); notify("Deletes all tracks + trains, then builds again with the plan below", WARN); }
+        });
+        button(g, mx, my, c1 + bb + 6, r3, bb, 20, dArm ? "Sure? Click again" : "✖ Remove line", RED, () -> {
             if (System.currentTimeMillis() - removeArmed < 3000) { removeArmed = 0; cmd("maglev remove confirm", "Removing the line"); }
             else { removeArmed = System.currentTimeMillis(); notify("Click Remove again to delete the line", WARN); }
         });
-        if (fin) {   // change the train length of the line that's running
-            int lc = plan.has("lineCars") ? plan.get("lineCars").getAsInt() : 4, maxC = plan.has("maxCars") ? plan.get("maxCars").getAsInt() : 8;
-            int ry = ly + ROW + 6;
-            label(g, "Trains now: " + lc + " cars  ·  these platforms fit up to " + maxC, x + PAD, ry + 6, MUTED);
-            int bw2 = 96;
-            for (int q = 0; q < 2; q++) {
-                int want = q == 0 ? lc - 1 : lc + 1;
-                boolean ok = want >= 2 && want <= maxC;
-                button(g, mx, my, x + w - PAD - (2 - q) * (bw2 / 2 + 4), ry, bw2 / 2, 20, q == 0 ? "- car" : "+ car", ok ? ACCENT : DIM,
-                        () -> { if (ok) cmd("maglev cars " + want, "New " + want + "-car trains at the first station - press Start"); else notify(want < 2 ? "2 cars is the minimum" : "Platforms fit " + maxC + " cars - rebuild for longer", WARN); });
-            }
-            return y + 30 + ROW + PAD + 28;
-        }
-        return y + 30 + ROW + PAD;
+        y += h + 6;
+        return para(g, "Rename stations in the Stations tab. Speed and stop time are in Settings - all of it changes running trains straight away.", x, y, w, DIM);
     }
 
     private void toggle(GuiGraphics g, int mx, int my, int x, int y, boolean on, Runnable r) {

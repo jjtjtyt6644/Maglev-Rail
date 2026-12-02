@@ -44,6 +44,7 @@ public final class MaglevStart {
     public static int run(CommandSourceStack src) {
         BuilderJob j = BuilderJob.of(src.getServer());
         notReady = false;
+        if (j.halted) { BuilderJob.setHalted(src.getServer(), false); }   // Start = go again
         if (j.mains(0).isEmpty()) { src.sendFailure(Component.literal("No maglev line yet - use /maglev build first.")); return 0; }
         if (!j.isFinished()) {   // no end station yet = nowhere to turn round; trains wait for the whole line
             src.sendFailure(Component.literal(j.isRemoving() ? "The line is being removed." : String.format("The line is still being built (%.1f km to go). Trains can start when it says \"Line finished\".", j.toBuild() / 1000.0)));
@@ -168,6 +169,24 @@ public final class MaglevStart {
                         fs.append(' ').append(Announcer.disp(stops.get(i).createName())).append(String.format(" %.0fs", stops.get(i).at())).append(i < 4 ? "," : "");
                     src.sendSystemMessage(Component.literal(fs.toString()).withStyle(ChatFormatting.GRAY));
                 }
+            {   // stations that haven't got their name yet, and why
+                BuilderJob jb = BuilderJob.of(src.getServer());
+                ServerLevel sl = src.getServer().overworld();
+                for (BuilderJob.Station st : jb.stations) {
+                    if (st.named && st.placed) continue;
+                    BlockPos p = st.pos();
+                    String why;
+                    if (!sl.isLoaded(p)) why = "chunk not loaded";
+                    else {
+                        var be = sl.getBlockEntity(p);
+                        String id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(sl.getBlockState(p).getBlock()).toString();
+                        Object gst = null;
+                        try { if (be != null) gst = be.getClass().getMethod("getStation").invoke(be); } catch (ReflectiveOperationException ignored) {}
+                        why = id + (be == null ? " (no block entity)" : gst == null ? " (not bound to a track)" : " (bound)");
+                    }
+                    src.sendSystemMessage(Component.literal("Unnamed: " + st.createName() + (st.twin ? " twin" : "") + " at " + p.toShortString() + " placed=" + st.placed + " - " + why).withStyle(ChatFormatting.RED));
+                }
+            }
             MethodHandles.Lookup rt = MethodHandles.privateLookupIn(runtimeCls, MethodHandles.lookup());
             for (Object t : trains.values()) {
                 boolean fwd = (boolean) virt(train, "hasForwardConductor", boolean.class).invoke(t);
@@ -186,6 +205,20 @@ public final class MaglevStart {
                         dest == null ? "-" : name.invoke(dest), speed * 20);
                 Class<?> tsCls = Class.forName(P + "content.trains.entity.TrainStatus");
                 Object ts = pub.findGetter(train, "status", tsCls).invoke(t);
+                try {   // does the stop it's aiming for exist on this train's track network?
+                    Class<?> graphCls = Class.forName(P + "content.trains.graph.TrackGraph"), ept = Class.forName(P + "content.trains.graph.EdgePointType");
+                    Object graph = pub.findGetter(train, "graph", graphCls).invoke(t);
+                    java.util.Set<String> names = new java.util.HashSet<>();
+                    if (graph != null) for (Object st : (java.util.Collection<?>) virt(graphCls, "getPoints", java.util.Collection.class, ept).invoke(graph, pub.findStaticGetter(ept, "STATION", ept).invoke()))
+                        names.add((String) pub.findGetter(gs, "name", String.class).invoke(st));
+                    int tk = -1;
+                    for (Object[] e : lineTrains(src.getServer())) if (e[0] == t) tk = (int) e[1];
+                    if (tk >= 0) {
+                        java.util.List<String> ord = MaglevMenu.scheduleOrder(BuilderJob.of(src.getServer()), tk);
+                        String want = ord.isEmpty() ? "-" : ord.get(Math.floorMod(entry, ord.size()));
+                        line += " | P" + (tk + 1) + " wants '" + want + "' " + (names.contains(want) ? "(exists)" : "(MISSING of " + names.size() + ")");
+                    }
+                } catch (Throwable ignored) {}
                 line += String.format(" | doubleEnded=%s derailed=%s navFail=%s noDriver=%s track=%s",
                         pub.findGetter(train, "doubleEnded", boolean.class).invoke(t), pub.findGetter(train, "derailed", boolean.class).invoke(t),
                         pub.findGetter(tsCls, "navigation", boolean.class).invoke(ts), pub.findGetter(tsCls, "conductor", boolean.class).invoke(ts),
@@ -426,6 +459,7 @@ public final class MaglevStart {
 
     /** Safety: send every train back to the first station and park it there (Start resumes). */
     public static int returnAll(CommandSourceStack src) {
+        BuilderJob.setHalted(src.getServer(), false);   // they have to move to get back
         try {
             BuilderJob j = BuilderJob.of(src.getServer());
             Class<?> train = Class.forName(P + "content.trains.entity.Train");
@@ -498,7 +532,28 @@ public final class MaglevStart {
     private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
 
     /** Safety: stop (pause) or resume every autopilot on this line. */
+    /** Stop all is on: pause every train on the line and cancel where it was going (anything that re-applied a schedule un-pauses it) */
+    static void holdAll(net.minecraft.server.MinecraftServer s) {
+        try {
+            Class<?> train = Class.forName(P + "content.trains.entity.Train");
+            Class<?> runtimeCls = Class.forName(P + "content.trains.schedule.ScheduleRuntime");
+            Class<?> nav = Class.forName(P + "content.trains.entity.Navigation");
+            MethodHandles.Lookup pub = MethodHandles.publicLookup();
+            MethodHandle paused = pub.findGetter(runtimeCls, "paused", boolean.class), setPaused = pub.findSetter(runtimeCls, "paused", boolean.class);
+            for (Object[] tk : lineTrains(s)) {
+                Object runtime = pub.findGetter(train, "runtime", runtimeCls).invoke(tk[0]);
+                if ((boolean) paused.invoke(runtime)) continue;
+                setPaused.invoke(runtime, true);
+                virt(nav, "cancelNavigation", void.class).invoke(pub.findGetter(train, "navigation", nav).invoke(tk[0]));
+                LOG.info("[Maglev] Stop all: platform {} train had started again - stopped it", (int) tk[1] + 1);
+            }
+        } catch (Throwable ex) {
+            LOG.warn("[Maglev] couldn't hold the trains: {}", ex.toString());
+        }
+    }
+
     public static int halt(CommandSourceStack src, boolean stop) {
+        BuilderJob.setHalted(src.getServer(), stop);
         try {
             Class<?> train = Class.forName(P + "content.trains.entity.Train");
             Class<?> runtimeCls = Class.forName(P + "content.trains.schedule.ScheduleRuntime");
@@ -526,12 +581,17 @@ public final class MaglevStart {
     public static int resize(CommandSourceStack src, int cars) {
         BuilderJob j = BuilderJob.of(src.getServer());
         if (!j.isFinished()) { src.sendFailure(Component.literal("Wait until the line is finished.")); return 0; }
-        int max = BuilderJob.maxCarsFor(j.platCars);
-        if (cars > max) { src.sendFailure(Component.literal("The platforms on this line fit up to " + max + " cars. For longer trains, remove the line and build it with more cars.")); return 0; }
+        int max = j.maxCarsAllowed();
+        if (cars > max) { src.sendFailure(Component.literal("Stations on this line are too close together for more than " + max + " cars. Use Rebuild with a longer line for longer trains.")); return 0; }
+        boolean wasRunning = j.autopilotOn() && !j.halted;
         try { deleteTrains(src.getServer()); } catch (Throwable ex) { src.sendFailure(Component.literal("Couldn't remove the old trains: " + ex)); return 0; }
         String err = BuilderJob.resize(src.getServer(), cars);
         if (err != null) { src.sendFailure(Component.literal(err)); return 0; }
-        src.sendSuccess(() -> Component.literal("New " + cars + "-car trains are waiting at " + j.mains(0).get(0).name + ". Press Start to send them off.").withStyle(ChatFormatting.GREEN), true);
+        j.planCars = cars;   // the plan follows too
+        if (wasRunning) {   // they were running: send the new trains off by themselves once the stations have moved
+            retrySrc = src; retries = 0; retryAt = src.getServer().getTickCount() + 100;
+            src.sendSuccess(() -> Component.literal("Trains are now " + cars + " cars long - they'll set off again in a few seconds.").withStyle(ChatFormatting.GREEN), true);
+        } else src.sendSuccess(() -> Component.literal("New " + cars + "-car trains are waiting at " + j.mains(0).get(0).name + ". Press Start to send them off.").withStyle(ChatFormatting.GREEN), true);
         return 1;
     }
 
@@ -553,6 +613,20 @@ public final class MaglevStart {
         for (Object t : mine) pub.findSetter(train, "invalid", boolean.class).invoke(t, true);   // Create drops invalid trains
         BuilderJob.setAutopilot(s, false);
         return mine.size();
+    }
+
+    /** Rebuild: delete the trains, clear the whole line quickly, then build it again in the same place (current plan). */
+    public static int rebuild(CommandSourceStack src) {
+        try {
+            int n = deleteTrains(src.getServer());
+            String err = BuilderJob.startRebuild(src.getServer());
+            if (err != null) { src.sendFailure(Component.literal(err)); return 0; }
+            src.sendSuccess(() -> Component.literal("Removed " + n + " train(s) - clearing and rebuilding the line.").withStyle(ChatFormatting.YELLOW), true);
+            return 1;
+        } catch (Throwable ex) {
+            src.sendFailure(Component.literal("Couldn't rebuild: " + ex));
+            return 0;
+        }
     }
 
     /** Remove the line: delete its trains, then BuilderJob clears the blocks piece by piece. */
