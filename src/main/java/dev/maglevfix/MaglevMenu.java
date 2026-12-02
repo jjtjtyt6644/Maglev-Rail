@@ -109,7 +109,7 @@ public final class MaglevMenu {
         java.util.List<BuilderJob.Station> all = j.mains(track);
         java.util.List<BuilderJob.Station> mains = new java.util.ArrayList<>();
         for (int i = 0; i < all.size(); i++)
-            if (track != 1 || i == 0 || i == all.size() - 1 || i % 2 == 0) mains.add(all.get(i));
+            if (j.stopsAt(track, i)) mains.add(all.get(i));
         java.util.List<String> order = new java.util.ArrayList<>();
         for (BuilderJob.Station st : mains) order.add(st.createName());
         for (int i = mains.size() - 2; i >= 1; i--) order.add(mains.get(i).createName());

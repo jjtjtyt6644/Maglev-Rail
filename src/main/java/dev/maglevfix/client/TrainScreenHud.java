@@ -38,13 +38,14 @@ public final class TrainScreenHud {
         g.fill(x - 2, y - 2, x + w + 2, y + h + 2, a(0xFF1A1C22, alpha));
         g.fill(x, y, x + w, y + h, a(0xF0060A12, alpha));
         g.fill(x, y, x + w, y + 11, a(band, alpha));
-        g.drawString(f, p.header(), x + 6, y + 2, a(title, alpha), false);
+        Fit.text(g, f, p.header(), x + 6, y + 2, w - 12, a(title, alpha));
+        float bs = Math.min(1.5f, (w - 12) / (float) Math.max(1, f.width(p.big())));   // shrink long names, never cut them
         g.pose().pushPose();
-        g.pose().translate(x + 6, y + 15, 0);
-        g.pose().scale(1.5f, 1.5f, 1f);
-        g.drawString(f, f.plainSubstrByWidth(p.big(), (int) ((w - 12) / 1.5f)), 0, 0, a(big, alpha), false);
+        g.pose().translate(x + 6, y + 15 + (1.5f - bs) * 4, 0);
+        g.pose().scale(bs, bs, 1f);
+        g.drawString(f, p.big(), 0, 0, a(big, alpha), false);
         g.pose().popPose();
-        g.drawString(f, f.plainSubstrByWidth(p.sub(), w - 12), x + 6, y + 31, a(0xFFE6E8EE, alpha), false);
+        Fit.text(g, f, p.sub(), x + 6, y + 31, w - 12, a(0xFFE6E8EE, alpha));
         boolean blink = (now / 600) % 2 == 0;
         int warnCol = switch (p.kind()) {
             case 1, 4 -> 0xFF4CD787;

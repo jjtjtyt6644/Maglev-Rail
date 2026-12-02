@@ -39,7 +39,80 @@ public final class BuilderJob extends SavedData {
     /** 1 = waiting for the start section's terrain to load before placing station + train */
     private int phase, prepTicks, ox, oy, oz;
     private int sweepStartIn;
-    private int staggerTrack = -1, staggerAt;   // platform whose train gets its schedule later (spacing trains out)   // a couple more sweeps of the station section, for items that pop off late
+    private int staggerTrack = -1, staggerAt;
+    /** custom stop patterns: platform -> station names this platform's train SKIPS (absent = default pattern) */
+    final java.util.Map<Integer, java.util.Set<String>> skips = new java.util.HashMap<>();
+    /** removing the line: x of the next piece to clear, and where the line ends (-1 = not removing) */
+    private int clearX, clearEnd;
+    private boolean clearing;   // (x can be negative, so it can't double as the on/off flag)
+
+    /** Does platform 'track' stop at station number idx (0 = west end)? Ends always stop. */
+    boolean stopsAt(int track, int idx) {
+        java.util.List<Station> m = mains(track);
+        if (idx <= 0 || idx >= m.size() - 1) return true;
+        java.util.Set<String> sk = skips.get(track);
+        if (sk != null) return !sk.contains(m.get(idx).name);
+        return track != 1 || idx % 2 == 0;   // default: the express (platform 2) skips every other middle station
+    }
+
+    public static String setStop(MinecraftServer s, int track, int idx, boolean stop) {
+        BuilderJob j = get(s);
+        java.util.List<Station> m = j.mains(track);
+        if (track < 0 || track >= TRACKS) return "Platform 1-" + TRACKS + ".";
+        if (idx < 0 || idx >= m.size()) return "Station 1-" + m.size() + ".";
+        if (idx == 0 || idx == m.size() - 1) return "Trains always stop at both ends of the line.";
+        java.util.Set<String> sk = j.skips.computeIfAbsent(track, k -> {   // start from the current pattern
+            java.util.Set<String> init = new java.util.HashSet<>();
+            for (int i = 1; i < m.size() - 1; i++) if (!j.stopsAt(k, i)) init.add(m.get(i).name);
+            return init;
+        });
+        if (stop) sk.remove(m.get(idx).name); else sk.add(m.get(idx).name);
+        j.scheduleDirty = true;
+        j.setDirty();
+        return null;
+    }
+
+    public static void resetStops(MinecraftServer s, int track) {
+        BuilderJob j = get(s);
+        j.skips.remove(track);
+        j.scheduleDirty = true;
+        j.setDirty();
+    }
+
+    /** Remove the whole line: trains first (MaglevStart), then the blocks, piece by piece like building. */
+    public static String startRemoval(MinecraftServer s) {
+        BuilderJob j = get(s);
+        if (!j.hasLine) return "There's no line to remove.";
+        j.left = 0; j.phase = 0; j.staggerTrack = -1;
+        j.release(s);
+        j.clearing = true;
+        j.clearX = j.ox - 8;
+        j.clearEnd = j.ox + SECTION + j.built + 16;
+        j.setDirty();
+        broadcast(s, "Removing the line... (" + String.format("%.1f", (j.clearEnd - j.clearX) / 1000.0) + " km)", ChatFormatting.YELLOW);
+        return null;
+    }
+
+    private void clearStep(MinecraftServer s) {
+        ServerLevel lvl = level(s);
+        if (lvl == null) { clearing = false; return; }
+        for (int cx = (clearX - 1) >> 4; cx <= (clearX + SEG) >> 4; cx++)
+            for (int cz = (oz - 2) >> 4; cz <= (oz + Z_SPAN) >> 4; cz++) lvl.getChunk(cx, cz);
+        CommandSourceStack at = s.createCommandSourceStack().withLevel(lvl).withPosition(new Vec3(clearX, oy, oz))
+                .withSuppressedOutput().withPermission(2);
+        s.getCommands().performPrefixedCommand(at, "function maglevtrain:clear");
+        sweep(s, lvl, clearX, clearX + SEG, oy, oz);
+        clearX += SEG;
+        if (clearX > clearEnd) {
+            clearing = false;
+            for (Station st : stations) lvl.setChunkForced(st.x >> 4, st.z >> 4, false);
+            stations.clear(); skips.clear();
+            hasLine = false; built = 0; left = 0;
+            broadcast(s, "Line removed. You can build a new one.", ChatFormatting.GREEN);
+        }
+        setDirty();
+    }
+   // platform whose train gets its schedule later (spacing trains out)   // a couple more sweeps of the station section, for items that pop off late
     private boolean hasLine;
     /** stations along the line, west to east */
     final java.util.List<Station> stations = new java.util.ArrayList<>();
@@ -141,6 +214,7 @@ public final class BuilderJob extends SavedData {
     int built() { return built; }
     boolean hasLine() { return hasLine; }
     boolean isPreparing() { return phase == 1; }
+    boolean isRemoving() { return clearing; }
 
     /** Rename stop number 'index' (1 = Maglev West end). Updates Create's stations (both directions) and the sign. */
     public static String rename(MinecraftServer s, int index, String newName) {
@@ -190,6 +264,7 @@ public final class BuilderJob extends SavedData {
         j.ox = origin.getX(); j.oy = origin.getY(); j.oz = origin.getZ();
         j.x = j.ox + SECTION; j.y = j.oy; j.z = j.oz;
         j.left = 0; j.built = 0; j.hasLine = true; j.nextName = 0;
+        j.skips.clear(); j.clearing = false;   // a new line starts with the default stop patterns
         j.fixPlan();
         int[] geo = j.planGeometry();
         if (geo == null) geo = new int[]{TOTAL, 2048};
@@ -243,8 +318,9 @@ public final class BuilderJob extends SavedData {
             int k = j.staggerTrack;
             j.staggerTrack = -1;
             int ok = MaglevStart.startTrack(s.createCommandSourceStack().withSuppressedOutput().withPermission(2), j, k, true);
-            if (ok > 0) broadcast(s, "The platform " + (k + 1) + " train is now leaving Maglev West.", ChatFormatting.GRAY);
+            if (ok > 0) broadcast(s, "The platform " + (k + 1) + " train is now leaving " + (j.mains(k).isEmpty() ? "the first station" : j.mains(k).get(0).name) + ".", ChatFormatting.GRAY);
         }
+        if (j.clearing) { j.clearStep(s); return; }
         if (j.phase == 1) j.prepare(s);
         else if (j.left > 0) j.step(s);
         if (s.getTickCount() % 20 == 0) {
@@ -445,6 +521,14 @@ public final class BuilderJob extends SavedData {
         }
         tag.put("Stations", list);
         tag.putBoolean("V3", true);
+        CompoundTag sk = new CompoundTag();
+        skips.forEach((k, set) -> {
+            net.minecraft.nbt.ListTag l = new net.minecraft.nbt.ListTag();
+            for (String n : set) l.add(net.minecraft.nbt.StringTag.valueOf(n));
+            sk.put(String.valueOf(k), l);
+        });
+        tag.put("Skips", sk);
+        tag.putInt("ClearX", clearX); tag.putInt("ClearEnd", clearEnd); tag.putBoolean("Clearing", clearing);
         tag.putInt("PlanKm", planKm); tag.putInt("PlanStations", planStations);
         net.minecraft.nbt.ListTag pn = new net.minecraft.nbt.ListTag();
         for (String n : planNames) pn.add(net.minecraft.nbt.StringTag.valueOf(n));
@@ -469,6 +553,13 @@ public final class BuilderJob extends SavedData {
             j.stations.add(st);
         }
         // lines built before 2.9: Create still has the old names (no " P1" suffix) - rename them once
+        CompoundTag sk = tag.getCompound("Skips");
+        for (String k : sk.getAllKeys()) {
+            java.util.Set<String> set = new java.util.HashSet<>();
+            for (net.minecraft.nbt.Tag t0 : sk.getList(k, net.minecraft.nbt.Tag.TAG_STRING)) set.add(t0.getAsString());
+            j.skips.put(Integer.parseInt(k), set);
+        }
+        j.clearX = tag.getInt("ClearX"); j.clearEnd = tag.getInt("ClearEnd"); j.clearing = tag.getBoolean("Clearing");
         if (tag.contains("PlanKm")) {
             j.planKm = tag.getInt("PlanKm"); j.planStations = tag.getInt("PlanStations");
             j.planNames.clear();

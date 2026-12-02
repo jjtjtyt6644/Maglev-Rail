@@ -11,6 +11,9 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 
 public final class ModBlocks {
     public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks("maglevfix");
+    public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems("maglevfix");
+    public static final net.neoforged.neoforge.registries.DeferredItem<MaglevPhoneItem> PHONE =
+            ITEMS.register("maglev_phone", () -> new MaglevPhoneItem(new net.minecraft.world.item.Item.Properties().stacksTo(1)));
     public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES = DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, "maglevfix");
 
     public static final DeferredBlock<DepartureBoardBlock> BOARD = BLOCKS.register("departure_board",
@@ -25,6 +28,10 @@ public final class ModBlocks {
 
     public static void register(IEventBus modBus) {
         BLOCKS.register(modBus);
+        ITEMS.register(modBus);
+        modBus.addListener(net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent.class, e -> {
+            if (e.getTabKey() == net.minecraft.world.item.CreativeModeTabs.TOOLS_AND_UTILITIES) e.accept(PHONE.get());
+        });
         BLOCK_ENTITIES.register(modBus);
     }
 }

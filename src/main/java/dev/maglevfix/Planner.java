@@ -33,7 +33,9 @@ public final class Planner {
                 .then(Commands.literal("km").then(Commands.argument("km", IntegerArgumentType.integer(1, 64)).executes(c -> {
                     BuilderJob j = BuilderJob.of(c.getSource().getServer());
                     int old = j.planKm;
-                    j.planKm = IntegerArgumentType.getInteger(c, "km"); j.fixPlan();
+                    int want = IntegerArgumentType.getInteger(c, "km");
+                    if (want > MaglevConfig.MAX_KM.get()) { c.getSource().sendFailure(Component.literal("This server allows lines up to " + MaglevConfig.MAX_KM.get() + " km.")); return 0; }
+                    j.planKm = want; j.fixPlan();
                     if (j.planGeometry() == null) { j.planKm = old; j.fixPlan(); c.getSource().sendFailure(Component.literal("Too short for " + j.planStations + " stations - remove stations first.")); return 0; }
                     j.setDirty();
                     return report(c.getSource());

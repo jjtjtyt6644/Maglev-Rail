@@ -14,10 +14,33 @@ public final class MaglevData {
         if (src.getEntity() instanceof ServerPlayer p && p.connection.hasChannel(MenuPayload.TYPE)) {
             JsonObject o = json(src.getServer());
             o.add("stats", stats(src.getServer(), p));
+            o.addProperty("op", src.hasPermission(2));
             PacketDistributor.sendToPlayer(p, new MenuPayload(o.toString()));
             return 1;
         }
         return MaglevMenu.show(src);
+    }
+
+    /** The Maglev Phone: journey planner for the player (works for everyone, not just operators). */
+    public static int phone(net.minecraft.commands.CommandSourceStack src) {
+        if (!(src.getEntity() instanceof ServerPlayer p)) return 0;
+        JsonObject o;
+        try { o = Announcer.journey(src.getServer(), p); } catch (Throwable t) { o = new JsonObject(); o.addProperty("where", "Journey planner unavailable"); }
+        o.addProperty("mode", "phone");
+        if (p.connection.hasChannel(MenuPayload.TYPE)) {
+            PacketDistributor.sendToPlayer(p, new MenuPayload(o.toString()));
+            return 1;
+        }
+        // no mod on this client: a short text version
+        src.sendSystemMessage(net.minecraft.network.chat.Component.literal("☎ " + o.get("where").getAsString()).withStyle(net.minecraft.ChatFormatting.AQUA));
+        if (o.has("departures"))
+            for (var e : o.getAsJsonArray("departures")) {
+                JsonObject d = e.getAsJsonObject();
+                long in = d.get("in").getAsLong();
+                src.sendSystemMessage(net.minecraft.network.chat.Component.literal("  P" + d.get("platform").getAsInt() + " " + d.get("kind").getAsString()
+                        + " to " + d.get("dest").getAsString() + " - " + (in < 20 ? "now" : in / 60 + ":" + String.format("%02d", in % 60))));
+            }
+        return 1;
     }
 
     static JsonObject stats(MinecraftServer s, ServerPlayer p) {
@@ -95,6 +118,15 @@ public final class MaglevData {
         String err = BuilderJob.planError(s);
         plan.addProperty("error", err == null ? "" : err);
         o.add("plan", plan);
+        // stop pattern per platform (schedule editor): [platform][station] = stops there?
+        JsonArray pat = new JsonArray();
+        for (int k = 0; k < BuilderJob.TRACKS; k++) {
+            JsonArray row = new JsonArray();
+            for (int si = 0; si < j.mains(k).size(); si++) row.add(j.stopsAt(k, si));
+            pat.add(row);
+        }
+        o.add("pattern", pat);
+        o.addProperty("removing", j.isRemoving());
         // route map: line extent, stations, trains
         JsonObject map = new JsonObject();
         if (j.hasLine()) {

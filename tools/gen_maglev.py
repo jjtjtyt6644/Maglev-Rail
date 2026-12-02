@@ -303,6 +303,12 @@ segt = ["# 32-block piece with terminal platform"]
 guideway(0, SEG - 1, segt, clear_z0=ZP1)
 platform(0, SEG - 1, segt)
 write("segment_terminal", segt)
+clr = ["# remove a 32-block piece of the line (guideway, platforms, bridges, boards) and the piers under it"]
+_F = chunked(clr.append)
+_F(0, -2, ZP1 - 1, SEG - 1, CLEAR_UP + 3, ZMAX + 1, "air")
+for _k in range(TRACKS):
+    _F(0, -30, ZC + DZ * _k, SEG - 1, -3, ZC + DZ * _k, "air", "replace minecraft:light_gray_concrete")
+write("clear", clr)
 br = ["# footbridge + giant board, anchored at its west end"]
 bridge(0, br)
 write("bridge", br)

@@ -63,14 +63,24 @@ public class DepartureBoardRenderer implements BlockEntityRenderer<DepartureBoar
             int dueCol = now ? 0xFFFFE14D : c[3].equals("-") || c[3].equals("no service") ? 0xFF5C6373 : 0xFFFFB347;
             if (big) {
                 text(buf, m, c[0].toUpperCase(), x0 + 4, y, kindCol);
-                text(buf, m, font.plainSubstrByWidth(c[1], w - 170), x0 + 58, y, 0xFFE6E8EE);
+                fitText(buf, m, c[1], x0 + 58, y, w - 170, 0xFFE6E8EE);
                 text(buf, m, c[2], x0 + w - 96, y, 0xFFFFFFFF);
                 text(buf, m, c[3], x0 + w - 60, y, dueCol);
             } else {
-                text(buf, m, c[0].toUpperCase() + "  " + font.plainSubstrByWidth("→ " + c[1], w - 70), x0 + 4, y, kindCol);
+                fitText(buf, m, c[0].toUpperCase() + "  → " + c[1], x0 + 4, y, w - 12 - font.width(c[3]), kindCol);
                 text(buf, m, c[3], x0 + w - 4 - font.width(c[3]), y, dueCol);
             }
         }
+    }
+
+    /** shrink (to 60%) before cutting, so long station names stay readable */
+    private void fitText(MultiBufferSource buf, Matrix4f m, String s, float x, float y, int maxW, int col) {
+        int w = font.width(s);
+        if (w <= maxW) { text(buf, m, s, x, y, col); return; }
+        float k = Math.max(0.6f, maxW / (float) w);
+        String t = w * k > maxW ? font.plainSubstrByWidth(s, (int) (maxW / k) - font.width("..")) + ".." : s;
+        Matrix4f m2 = new Matrix4f(m).translate(x, y + (1 - k) * 4, 0).scale(k, k, 1);
+        text(buf, m2, t, 0, 0, col);
     }
 
     private void text(MultiBufferSource buf, Matrix4f m, String s, float x, float y, int col) {

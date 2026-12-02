@@ -36,6 +36,9 @@
   - a **121-block, 4-car, 5-wide bullet train** styled after Japan's L0 Series: a long tapered nose, floor-to-ceiling windows, a glass roof strip and two seat rows
   - an **elevated U-shaped guideway** with alternating blue/red magnet coils, glowing guide strips and piers
   - **8 km built automatically**, with terrain loaded first so no piece is ever skipped. It keeps going after a restart.
+- 📱 **Maglev Phone** (item, every player gets one on first join, or craft glass pane + redstone + iron): a journey-planner app like a UK rail app. It shows where you are (station, platform or train), live **departures** from your station (platform, Local/Express, destination, time), and **Plan trip**: tap any station to see which platform and train to take, when it leaves and when you'll arrive. Works for everyone, not just operators.
+- 🗓️ **Schedule editor**: in the Trains tab, click a station to make that train stop there or skip it (custom express patterns)
+- 🛟 **Safety buttons**: *Stop all* (instant), *Resume*, and *To start* (returns every train to the first station and parks it; Start resumes). **Remove line** deletes the trains and clears the track piece by piece.
 - 📐 **Line planner (Build tab)**: choose the length (1–64 km), the number of stations (2–12) and every station's name *before* building. **Preview route** draws the line as a glowing placeholder path with a light column at each station spot, and checks the terrain (water, deep cuts, high bridges). Impossible plans are refused.
 - 🚆 **Trains tab**: every train (Train 1, 2, 3...) with its platform, Local/Express, live state, speed and position. Click one to see its full schedule with the current stop highlighted.
 - 🛤️ **3 platforms per station**, like a real line: **Platform 1 Local** (every stop), **Platform 2 Express** (main stops only, its own colour), **Platform 3 Local** (leaves half a trip later, so trains come more often). A footbridge with stairs connects all platforms
@@ -66,6 +69,10 @@ Needs operator / cheats (permission level 2). Every button in the window runs on
 |---|---|
 | `/maglev` | Opens the window (or a clickable chat menu for players without the mod) |
 | `/maglev plan km <n>` / `stations <n>` / `name <i> <name>` / `preview` | Plan the line before building |
+| `/maglev phone` | Journey planner (anyone) |
+| `/maglev schedule <platform> <station> stop\|skip` / `reset` | Edit a train's stops |
+| `/maglev halt` / `resume` / `return` | Safety: stop all, resume, send all trains back to the start |
+| `/maglev remove confirm` | Remove the line (trains + track) |
 | `/maglev build` | Builds the station and train where you stand (heading **east**, on your **south** side), then lays 8 km of line |
 | `/maglev start` | Assembles the train and switches the autopilot on (or updates the autopilot on running trains) |
 | `/maglev status` | Shows each train: where it's going, its speed, and its conductors |

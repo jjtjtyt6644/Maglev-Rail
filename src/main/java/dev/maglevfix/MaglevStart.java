@@ -127,6 +127,13 @@ public final class MaglevStart {
             for (double[] tp : Announcer.trainPositions(src.getServer()))
                 mp.append(String.format(" [x=%.0f %s %.0f b/s]", tp[0], tp[1] > 0 ? "east" : tp[1] < 0 ? "west" : "stopped", tp[2]));
             src.sendSystemMessage(Component.literal(mp.toString()).withStyle(ChatFormatting.GRAY));
+            for (var en : Announcer.futureStops(src.getServer()).entrySet())
+                for (var stops : en.getValue()) {
+                    StringBuilder fs = new StringBuilder("P" + (en.getKey() + 1) + " next:");
+                    for (int i = 0; i < Math.min(5, stops.size()); i++)
+                        fs.append(' ').append(Announcer.disp(stops.get(i).createName())).append(String.format(" %.0fs", stops.get(i).at())).append(i < 4 ? "," : "");
+                    src.sendSystemMessage(Component.literal(fs.toString()).withStyle(ChatFormatting.GRAY));
+                }
             MethodHandles.Lookup rt = MethodHandles.privateLookupIn(runtimeCls, MethodHandles.lookup());
             for (Object t : trains.values()) {
                 boolean fwd = (boolean) virt(train, "hasForwardConductor", boolean.class).invoke(t);
@@ -345,6 +352,119 @@ public final class MaglevStart {
 
     /** trains that couldn't take the new schedule yet (moving) - BuilderJob retries until 0 */
     static int lastDeferred;
+
+    /** Every train on this line, with its platform index: [train, track] */
+    static java.util.List<Object[]> lineTrains(net.minecraft.server.MinecraftServer s) throws Throwable {
+        BuilderJob j = BuilderJob.of(s);
+        Class<?> create = Class.forName(P + "Create");
+        Class<?> mgr = Class.forName(P + "content.trains.GlobalRailwayManager");
+        Class<?> train = Class.forName(P + "content.trains.entity.Train");
+        Class<?> graphCls = Class.forName(P + "content.trains.graph.TrackGraph");
+        Class<?> ept = Class.forName(P + "content.trains.graph.EdgePointType");
+        Class<?> sbe = Class.forName(P + "content.trains.signal.SingleBlockEntityEdgePoint");
+        MethodHandles.Lookup pub = MethodHandles.publicLookup();
+        Object railways = pub.findStaticGetter(create, "RAILWAYS", mgr).invoke();
+        Map<?, ?> trains = (Map<?, ?>) pub.findGetter(mgr, "trains", Map.class).invoke(railways);
+        Object stationType = pub.findStaticGetter(ept, "STATION", ept).invoke();
+        MethodHandle bePos = pub.findGetter(sbe, "blockEntityPos", BlockPos.class);
+        java.util.List<Object[]> out = new java.util.ArrayList<>();
+        for (Object t : new java.util.ArrayList<>(trains.values())) {
+            Object graph = pub.findGetter(train, "graph", graphCls).invoke(t);
+            if (graph == null) continue;
+            java.util.Collection<?> pts = (java.util.Collection<?>) virt(graphCls, "getPoints", java.util.Collection.class, ept).invoke(graph, stationType);
+            for (int k = 0; k < BuilderJob.TRACKS; k++) {
+                java.util.List<BuilderJob.Station> mk = j.mains(k);
+                if (mk.isEmpty()) continue;
+                BlockPos w = mk.get(0).pos();
+                boolean on = false;
+                for (Object st : pts) if (w.equals(bePos.invoke(st))) { on = true; break; }
+                if (on) { out.add(new Object[]{t, k}); break; }
+            }
+        }
+        return out;
+    }
+
+    /** Safety: send every train back to the first station and park it there (Start resumes). */
+    public static int returnAll(CommandSourceStack src) {
+        try {
+            BuilderJob j = BuilderJob.of(src.getServer());
+            Class<?> train = Class.forName(P + "content.trains.entity.Train");
+            Class<?> runtimeCls = Class.forName(P + "content.trains.schedule.ScheduleRuntime");
+            Class<?> scheduleCls = Class.forName(P + "content.trains.schedule.Schedule");
+            MethodHandles.Lookup pub = MethodHandles.publicLookup();
+            int n = 0;
+            for (Object[] tk : lineTrains(src.getServer())) {
+                int k = (int) tk[1];
+                String home = j.mains(k).get(0).createName();
+                String snbt = "{Entries:[{Instruction:{Id:\"create:destination\",Data:{Text:\"" + home + "\"}},Conditions:[[{Id:\"create:delay\",Data:{Value:5,TimeUnit:1}}]]}],Cyclic:0b}";
+                Object schedule = pub.findStatic(scheduleCls, "fromTag", MethodType.methodType(scheduleCls, HolderLookup.Provider.class, CompoundTag.class))
+                        .invoke(src.getServer().overworld().registryAccess(), TagParser.parseTag(snbt));
+                Object runtime = pub.findGetter(train, "runtime", runtimeCls).invoke(tk[0]);
+                virt(runtimeCls, "setSchedule", void.class, scheduleCls, boolean.class).invoke(runtime, schedule, false);
+                n++;
+            }
+            int count = n;
+            src.sendSuccess(() -> Component.literal(count + " train" + (count == 1 ? "" : "s") + " returning to the first station. Press Start when you want them running again.")
+                    .withStyle(ChatFormatting.AQUA), true);
+            return 1;
+        } catch (Throwable ex) {
+            src.sendFailure(Component.literal("Couldn't return the trains: " + ex));
+            return 0;
+        }
+    }
+
+    /** Safety: stop (pause) or resume every autopilot on this line. */
+    public static int halt(CommandSourceStack src, boolean stop) {
+        try {
+            Class<?> train = Class.forName(P + "content.trains.entity.Train");
+            Class<?> runtimeCls = Class.forName(P + "content.trains.schedule.ScheduleRuntime");
+            Class<?> nav = Class.forName(P + "content.trains.entity.Navigation");
+            MethodHandles.Lookup pub = MethodHandles.publicLookup();
+            int n = 0;
+            for (Object[] tk : lineTrains(src.getServer())) {
+                Object runtime = pub.findGetter(train, "runtime", runtimeCls).invoke(tk[0]);
+                pub.findSetter(runtimeCls, "paused", boolean.class).invoke(runtime, stop);
+                if (stop) virt(nav, "cancelNavigation", void.class).invoke(pub.findGetter(train, "navigation", nav).invoke(tk[0]));
+                n++;
+            }
+            int count = n;
+            src.sendSuccess(() -> Component.literal(stop ? "Stopped " + count + " train(s). Resume to continue." : "Resumed " + count + " train(s).")
+                    .withStyle(stop ? ChatFormatting.YELLOW : ChatFormatting.GREEN), true);
+            return 1;
+        } catch (Throwable ex) {
+            src.sendFailure(Component.literal("Couldn't change the trains: " + ex));
+            return 0;
+        }
+    }
+
+    /** Remove the line: delete its trains, then BuilderJob clears the blocks piece by piece. */
+    public static int remove(CommandSourceStack src) {
+        try {
+            Class<?> train = Class.forName(P + "content.trains.entity.Train");
+            Class<?> cce = Class.forName(P + "content.trains.entity.CarriageContraptionEntity");
+            Class<?> carriageCls = Class.forName(P + "content.trains.entity.Carriage");
+            MethodHandles.Lookup pub = MethodHandles.publicLookup();
+            MethodHandle getCarriage = pub.findVirtual(cce, "getCarriage", MethodType.methodType(carriageCls));
+            MethodHandle carTrain = pub.findGetter(carriageCls, "train", train);
+            java.util.List<Object[]> ts = lineTrains(src.getServer());
+            java.util.Set<Object> mine = new java.util.HashSet<>();
+            for (Object[] tk : ts) mine.add(tk[0]);
+            ServerLevel lvl = src.getServer().overworld();
+            for (Entity e : lvl.getAllEntities()) {   // carriages that are loaded right now
+                if (!cce.isInstance(e)) continue;
+                Object c = getCarriage.invoke(e);
+                if (c != null && mine.contains(carTrain.invoke(c))) e.discard();
+            }
+            for (Object t : mine) pub.findSetter(train, "invalid", boolean.class).invoke(t, true);   // Create drops invalid trains
+            String err = BuilderJob.startRemoval(src.getServer());
+            if (err != null) { src.sendFailure(Component.literal(err)); return 0; }
+            src.sendSuccess(() -> Component.literal("Removed " + mine.size() + " train(s); clearing the track now.").withStyle(ChatFormatting.YELLOW), true);
+            return 1;
+        } catch (Throwable ex) {
+            src.sendFailure(Component.literal("Couldn't remove the line: " + ex));
+            return 0;
+        }
+    }
 
     private static MethodHandle virt(Class<?> c, String name, Class<?> ret, Class<?>... args) throws ReflectiveOperationException {
         return MethodHandles.publicLookup().findVirtual(c, name, MethodType.methodType(ret, args));

@@ -38,6 +38,7 @@ public class MaglevScreen extends Screen {
     private final List<EditBox> planBoxes = new ArrayList<>();
     private int selTrain = 0;
     private float k = 1f;   // auto-fit scale
+    private long removeArmed;   // 'Remove line' needs a second click within 3 s
     private final Map<String, Float> hover = new HashMap<>();
     private int scroll = 0, wx, wy;
     private float open = 0f;            // 0..1 fade/slide-in
@@ -90,6 +91,14 @@ public class MaglevScreen extends Screen {
     private JsonObject obj(String k) { return data.has(k) ? data.getAsJsonObject(k) : new JsonObject(); }
     private JsonArray arr(String k) { return data.has(k) ? data.getAsJsonArray(k) : new JsonArray(); }
     private double num(JsonObject o, String k) { return o.has(k) ? o.get(k).getAsDouble() : 0; }
+    /** operators can change things; everyone else gets a read-only window (and the phone) */
+    private boolean op() { return !data.has("op") || data.get("op").getAsBoolean(); }
+
+    private void opOnly(GuiGraphics g, int x, int y, int w, String what) {
+        rr(g, x, y, w, 40, R, CARD);
+        label(g, "\u26BF Operators only", x + 10, y + 8, WARN);
+        Fit.text(g, font, what + " - ask a server operator. The Maglev Phone works for everyone.", x + 10, y + 22, w - 20, a(MUTED));
+    }
 
     /** colour with the window's fade applied */
     private int a(int argb) { return ((int) (((argb >>> 24) & 0xFF) * open) << 24) | (argb & 0xFFFFFF); }
@@ -285,6 +294,7 @@ public class MaglevScreen extends Screen {
     }
 
     private void drawBuild(GuiGraphics g, int mx, int my, int x, int y, int w) {
+        if (!op()) { opOnly(g, x, y, w, "Planning and building lines"); return; }
         JsonObject plan = obj("plan");
         int km = plan.has("km") ? plan.get("km").getAsInt() : 8, n = plan.has("stations") ? plan.get("stations").getAsInt() : 5;
         // length + stations
@@ -327,29 +337,41 @@ public class MaglevScreen extends Screen {
         int built = (int) num(l, "built"), left = (int) num(l, "left");
         int ly = by + 40;
         rr(g, x, ly, w, 26, R, CARD);
-        String status = !has ? "No line yet" : prep ? "Loading terrain..." : left > 0 ? String.format("Building %.1f km", built / 1000.0) : String.format("Line: %.1f km", built / 1000.0);
+        boolean removing = data.has("removing") && data.get("removing").getAsBoolean();
+        String status = removing ? "Removing the line..." : !has ? "No line yet" : prep ? "Loading terrain..." : left > 0 ? String.format("Building %.1f km", built / 1000.0) : String.format("Line: %.1f km", built / 1000.0);
         label(g, status, x + 8, ly + 5, left > 0 ? ACCENT : TEXT);
         rr(g, x + 8, ly + 17, 90, 4, 2, INSET);
         if (has) { float p = left > 0 ? built / (float) (built + left) : 1f; rr(g, x + 8, ly + 17, Math.max(4, (int) (90 * p)), 4, 2, left > 0 ? ACCENT : OK); }
-        int sb = 52;
+        int sb = 44;
+        boolean armed = System.currentTimeMillis() - removeArmed < 3000;
+        button(g, mx, my, x + w - 4 * (sb + 3) - 3, ly + 4, sb, 18, armed ? "Sure?" : "Remove", RED, () -> {
+            if (System.currentTimeMillis() - removeArmed < 3000) { removeArmed = 0; cmd("maglev remove confirm", "Removing the line"); }
+            else { removeArmed = System.currentTimeMillis(); notify("Click Remove again to delete the line", WARN); }
+        });
         button(g, mx, my, x + w - 3 * (sb + 3) - 3, ly + 4, sb, 18, "+4 km", ACCENT, () -> cmd("maglev more", "Extending..."));
         button(g, mx, my, x + w - 2 * (sb + 3) - 3, ly + 4, sb, 18, "Pause", RED, () -> cmd("maglev stop", "Paused"));
         button(g, mx, my, x + w - (sb + 3) - 3, ly + 4, sb, 18, "Repair", ACCENT, () -> cmd("maglev check", "Checking..."));
     }
 
     private void drawTrains(GuiGraphics g, int mx, int my, int x, int y, int w) {
-        int bw = (w - 6) / 2;
-        button(g, mx, my, x, y, bw, 20, "\u25B6  Start all trains", OK, () -> cmd("maglev start", "Starting..."));
-        button(g, mx, my, x + bw + 6, y, bw, 20, "Get Autopilot item", ACCENT, () -> cmd("maglev autopilot", "Check your inventory"));
+        int cy = y;
+        if (op()) {
+            int bw = (w - 9) / 4;
+            button(g, mx, my, x, y, bw, 20, "\u25B6 Start", OK, () -> cmd("maglev start", "Starting..."));
+            button(g, mx, my, x + (bw + 3), y, bw, 20, "\u25A0 Stop all", RED, () -> cmd("maglev halt", "All trains stopping"));
+            button(g, mx, my, x + 2 * (bw + 3), y, bw, 20, "Resume", ACCENT, () -> cmd("maglev resume", "Trains resumed"));
+            button(g, mx, my, x + 3 * (bw + 3), y, bw, 20, "\u21BA To start", WARN, () -> cmd("maglev return", "Trains returning to the first station"));
+            cy += 26;
+        }
         JsonArray tl = arr("trainList");
-        int cy = y + 26;
         if (tl.isEmpty()) {
             rr(g, x, cy, w, 30, R, CARD);
             label(g, "No trains yet - build a line, then Start all trains.", x + 10, cy + 11, MUTED);
             return;
         }
         selTrain = Math.min(selTrain, tl.size() - 1);
-        for (int i = scroll; i < Math.min(tl.size(), scroll + 4); i++) {
+        int visible = 3;
+        for (int i = scroll; i < Math.min(tl.size(), scroll + visible); i++) {
             JsonObject t = tl.get(i).getAsJsonObject();
             boolean sel = i == selTrain, ok = t.get("ok").getAsBoolean();
             int ry = cy + (i - scroll) * 27;
@@ -366,26 +388,38 @@ public class MaglevScreen extends Screen {
             String kmh = t.get("kmh").getAsLong() + " km/h";
             label(g, kmh, x + w - 8 - font.width(kmh), ry + 3, MUTED);
             String st = t.get("state").getAsString() + (t.has("km") ? String.format("   \u00B7   %.1f km", t.get("km").getAsDouble()) : "");
-            label(g, font.plainSubstrByWidth(st, w - 26), x + 18, ry + 13, MUTED);
+            Fit.text(g, font, st, x + 18, ry + 13, w - 26, a(MUTED));
             final int idx = i;
             hits.add(new Hit(x, ry, w, 24, () -> selTrain = idx));
         }
-        if (tl.size() > 4) label(g, "scroll for more trains", x + w - font.width("scroll for more trains"), cy + 4 * 27 - 2, DIM);
-        // schedule of the selected train
+        if (tl.size() > visible) label(g, "scroll for more", x + w - font.width("scroll for more"), cy + visible * 27 - 3, DIM);
+        // stops of the selected train (click a station to make this train stop there / skip it)
         JsonObject t = tl.get(selTrain).getAsJsonObject();
-        int sy = cy + Math.min(4, tl.size()) * 27 + 6;
-        section(g, "Train " + (selTrain + 1) + " schedule", x, sy);
+        int plat = t.get("platform").getAsInt();
+        int sy = cy + Math.min(visible, tl.size()) * 27 + 4;
+        section(g, "Train " + (selTrain + 1) + " stops" + (op() ? "  (click to stop/skip)" : ""), x, sy);
+        JsonArray stns = arr("stations");
+        JsonArray pat = data.has("pattern") ? data.getAsJsonArray("pattern") : new JsonArray();
+        JsonArray row = pat.size() >= plat ? pat.get(plat - 1).getAsJsonArray() : new JsonArray();
         JsonArray sched = t.getAsJsonArray("schedule");
         int entry = t.get("entry").getAsInt();
+        String nextStop = entry >= 0 && entry < sched.size() ? sched.get(entry).getAsString() : "";
         int sx = x, line = sy + 11;
-        for (int i = 0; i < sched.size(); i++) {
-            String n = sched.get(i).getAsString();
-            int cwid = font.width(n) + 10;
+        for (int i = 0; i < stns.size(); i++) {
+            String n = stns.get(i).getAsJsonObject().get("name").getAsString();
+            boolean stops = i < row.size() && row.get(i).getAsBoolean(), end = i == 0 || i == stns.size() - 1;
+            String lbl = (stops ? "\u2714 " : "\u2718 ") + n;
+            int cwid = Math.min(w, font.width(lbl) + 10);
             if (sx + cwid > x + w) { sx = x; line += 14; }
-            if (line > wy + H - 30) break;
-            boolean cur = i == entry;
-            rr(g, sx, line, cwid, 12, 4, cur ? 0xFF0B3A66 : CARD);
-            label(g, n, sx + 5, line + 2, cur ? ACCENT : MUTED);
+            if (line > wy + H - 28) break;
+            boolean isNext = n.equals(nextStop);
+            rr(g, sx, line, cwid, 12, 4, isNext ? 0xFF0B3A66 : stops ? 0xFF143A26 : CARD);
+            Fit.text(g, font, lbl, sx + 5, line + 2, cwid - 8, a(isNext ? ACCENT : stops ? OK : DIM));
+            if (op() && !end) {
+                final int si = i + 1;
+                final boolean now = stops;
+                hits.add(new Hit(sx, line, cwid, 12, () -> cmd("maglev schedule " + plat + " " + si + (now ? " skip" : " stop"), (now ? "Skipping " : "Stopping at ") + n)));
+            }
             sx += cwid + 3;
         }
     }
@@ -418,6 +452,7 @@ public class MaglevScreen extends Screen {
     }
 
     private void drawSettings(GuiGraphics g, int mx, int my, int x, int y, int w) {
+        if (!op()) { opOnly(g, x, y, w, "Changing settings"); return; }
         JsonObject s = obj("settings");
         row(g, mx, my, x, y, w, "Top speed", fmt(num(s, "top")) + " b/s  \u00B7  " + Math.round(num(s, "top") * 3.6) + " km/h",
                 "maglev speed ", num(s, "top"), new double[]{60, 100, 150, 200}, 10, 1000, 10);

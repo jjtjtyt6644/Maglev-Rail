@@ -45,6 +45,17 @@ public class MaglevFix {
         NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.tick.ServerTickEvent.Post.class, BuilderJob::tick);
         NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.tick.ServerTickEvent.Post.class, Announcer::tick);
         NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.tick.ServerTickEvent.Post.class, Planner::tick);
+        NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent.class, e -> {
+            // everyone gets the journey planner once
+            if (!(e.getEntity() instanceof net.minecraft.server.level.ServerPlayer p) || !MaglevConfig.GIVE_PHONE.get()) return;
+            net.minecraft.nbt.CompoundTag data = p.getPersistentData();
+            if (data.getBoolean("maglev_phone_given")) return;
+            data.putBoolean("maglev_phone_given", true);
+            if (!p.getInventory().add(new net.minecraft.world.item.ItemStack(dev.maglevfix.board.ModBlocks.PHONE.get())))
+                p.drop(new net.minecraft.world.item.ItemStack(dev.maglevfix.board.ModBlocks.PHONE.get()), false);
+            p.sendSystemMessage(net.minecraft.network.chat.Component.literal("☎ You got a Maglev Phone - right-click it to see trains, platforms and departures.")
+                    .withStyle(net.minecraft.ChatFormatting.AQUA));
+        });
         NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class, e -> MaglevCommands.register(e.getDispatcher()));
         NeoForge.EVENT_BUS.addListener(ServerStartedEvent.class, e -> {
             if (MaglevConfig.BOOST.get()) CreateSpeed.apply(MaglevConfig.TOP_SPEED.get(), MaglevConfig.ACCELERATION.get(), MaglevConfig.MANUAL_SPEED.get());

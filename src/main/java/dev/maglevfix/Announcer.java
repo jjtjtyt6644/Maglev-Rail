@@ -381,6 +381,160 @@ public final class Announcer {
         return out;
     }
 
+    /** One upcoming stop of a train: Create station name and seconds from now. */
+    record Stop(String createName, double at) {}
+
+    /** The next stops of every autopilot train on the line, per platform: [track] -> list of (train, stops). */
+    static Map<Integer, List<List<Stop>>> futureStops(MinecraftServer s) throws Throwable {
+        init();
+        BuilderJob j = BuilderJob.of(s);
+        Map<Integer, List<List<Stop>>> out = new HashMap<>();
+        double v = Math.max(5, MaglevConfig.TOP_SPEED.get()), acc = Math.max(1, MaglevConfig.ACCELERATION.get());
+        int wait = MaglevConfig.STATION_WAIT.get();
+        for (int track = 0; track < BuilderJob.TRACKS; track++) {
+            List<BuilderJob.Station> mains = j.mains(track);
+            if (mains.isEmpty()) continue;
+            Map<String, Integer> xs = new HashMap<>();
+            for (BuilderJob.Station st : mains) xs.put(st.createName(), st.x);
+            List<String> order = MaglevMenu.scheduleOrder(j, track);
+            int n = order.size();
+            if (n < 2) continue;
+            BlockPos westPos = mains.get(0).pos();
+            for (Object t : ((Map<?, ?>) trainsGetter.invoke(railwaysGetter.invoke())).values()) {
+                if (!onAutopilot(t) || !onLine(t, westPos)) continue;
+                Object rt = runtime.invoke(t);
+                int entry = Math.floorMod((int) currentEntry.invoke(rt), n);
+                Object here = currentStation.invoke(t);
+                List<Stop> stops = new java.util.ArrayList<>();
+                double time;
+                int first;
+                if (here != null) {   // standing at a station: it is order[entry] (or about to leave it)
+                    int left = departsIn(t);
+                    String cur = (String) name.invoke(here);
+                    int ci = order.indexOf(cur);
+                    first = ci >= 0 ? ci : entry;
+                    stops.add(new Stop(order.get(first), 0));
+                    time = Math.max(0, left);
+                } else if (String.valueOf(state.invoke(rt)).equals("IN_TRANSIT")) {
+                    first = entry;
+                    time = (double) distance.invoke(navigation.invoke(t)) / v + v / acc / 2;
+                    stops.add(new Stop(order.get(first), time));
+                    time += wait;
+                } else { first = entry; time = wait / 2.0; stops.add(new Stop(order.get(first), time)); time += wait; }
+                for (int k = first + 1; k <= first + 2 * n; k++) {   // two full round trips ahead
+                    String from = order.get((k - 1) % n), to = order.get(k % n);
+                    time += Math.abs(xs.getOrDefault(to, 0) - xs.getOrDefault(from, 0)) / v + v / acc;
+                    stops.add(new Stop(to, time));
+                    time += wait;
+                }
+                out.computeIfAbsent(track, x -> new java.util.ArrayList<>()).add(stops);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The journey planner (phone): where the player is, departures from their station, and the best train to every
+     * other station (platform, leaves in, arrives in).
+     */
+    static com.google.gson.JsonObject journey(MinecraftServer s, ServerPlayer p) throws Throwable {
+        init();
+        com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+        BuilderJob j = BuilderJob.of(s);
+        List<BuilderJob.Station> m0 = j.mains(0);
+        if (m0.isEmpty() || p.level() != s.overworld()) { o.addProperty("where", "No maglev line in this world yet"); return o; }
+        // where am I?
+        Entity root = p.getRootVehicle();
+        Entity car = cce.isInstance(root) ? root : carUnderFoot(p);
+        Object myTrain = car != null ? trainOf(car) : null;
+        int nearest = 0;
+        for (int i = 1; i < m0.size(); i++) if (Math.abs(m0.get(i).x - p.getX()) < Math.abs(m0.get(nearest).x - p.getX())) nearest = i;
+        BuilderJob.Station from = m0.get(nearest);
+        int myPlatform = -1;
+        for (int k = 0; k < BuilderJob.TRACKS; k++) {
+            List<BuilderJob.Station> mk = j.mains(k);
+            if (mk.size() > nearest && Math.abs(p.getX() - mk.get(nearest).x) <= 130 && Math.abs(p.getZ() - mk.get(nearest).z) <= 3.5) myPlatform = k;
+        }
+        String where;
+        if (myTrain != null) {
+            Object here = currentStation.invoke(myTrain), dest = destination.invoke(navigation.invoke(myTrain));
+            where = "On a train" + (here != null ? " at " + disp(name.invoke(here)) : dest != null ? ", next stop " + disp(name.invoke(dest)) : "");
+        } else if (myPlatform >= 0) where = "Platform " + (myPlatform + 1) + " at " + from.name;
+        else {
+            double d = Math.hypot(p.getX() - from.x, p.getZ() - from.z);
+            where = d < 300 ? "At " + from.name : "Nearest station: " + from.name + " (" + km(d) + ")";
+        }
+        o.addProperty("where", where);
+        o.addProperty("station", from.name);
+        o.addProperty("platform", myPlatform + 1);
+        // departures from this station (every platform)
+        Map<Integer, List<List<Stop>>> fut = futureStops(s);
+        com.google.gson.JsonArray deps = new com.google.gson.JsonArray();
+        List<double[]> depSort = new java.util.ArrayList<>();
+        List<com.google.gson.JsonObject> depRows = new java.util.ArrayList<>();
+        for (int k = 0; k < BuilderJob.TRACKS; k++) {
+            List<BuilderJob.Station> mk = j.mains(k);
+            if (mk.size() <= nearest) continue;
+            String here = mk.get(nearest).createName();
+            for (List<Stop> train : fut.getOrDefault(k, List.of())) {
+                for (int i = 0; i < train.size() - 1; i++) {
+                    if (!train.get(i).createName().equals(here)) continue;
+                    // which end is it heading to after this stop?
+                    String next = train.get(i + 1).createName();
+                    int nx = mk.stream().filter(st -> st.createName().equals(next)).findFirst().map(st -> st.x).orElse(mk.get(nearest).x);
+                    String dest = nx >= mk.get(nearest).x ? mk.get(mk.size() - 1).name : mk.get(0).name;
+                    com.google.gson.JsonObject d = new com.google.gson.JsonObject();
+                    d.addProperty("platform", k + 1);
+                    d.addProperty("kind", BuilderJob.KIND[Math.min(k, BuilderJob.KIND.length - 1)]);
+                    d.addProperty("dest", dest);
+                    d.addProperty("in", Math.round(train.get(i).at()));
+                    depSort.add(new double[]{train.get(i).at(), depRows.size()});
+                    depRows.add(d);
+                    break;   // only this train's next call here
+                }
+            }
+        }
+        depSort.sort((a, b) -> Double.compare(a[0], b[0]));
+        for (double[] d : depSort) deps.add(depRows.get((int) d[1]));
+        o.add("departures", deps);
+        // best way to every other station
+        com.google.gson.JsonArray routes = new com.google.gson.JsonArray();
+        for (int di = 0; di < m0.size(); di++) {
+            if (di == nearest) continue;
+            double bestArr = Double.MAX_VALUE, bestDep = 0;
+            int bestK = -1;
+            for (int k = 0; k < BuilderJob.TRACKS; k++) {
+                List<BuilderJob.Station> mk = j.mains(k);
+                if (mk.size() <= Math.max(di, nearest)) continue;
+                String a = mk.get(nearest).createName(), b = mk.get(di).createName();
+                for (List<Stop> train : fut.getOrDefault(k, List.of())) {
+                    for (int i = 0; i < train.size(); i++) {
+                        if (!train.get(i).createName().equals(a)) continue;
+                        for (int q = i + 1; q < train.size(); q++) {
+                            if (train.get(q).createName().equals(a)) break;   // came back first: wrong direction
+                            if (train.get(q).createName().equals(b)) {
+                                if (train.get(q).at() < bestArr) { bestArr = train.get(q).at(); bestDep = train.get(i).at(); bestK = k; }
+                                break;
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+            com.google.gson.JsonObject r = new com.google.gson.JsonObject();
+            r.addProperty("to", m0.get(di).name);
+            if (bestK >= 0) {
+                r.addProperty("platform", bestK + 1);
+                r.addProperty("kind", BuilderJob.KIND[Math.min(bestK, BuilderJob.KIND.length - 1)]);
+                r.addProperty("leaves", Math.round(bestDep));
+                r.addProperty("arrives", Math.round(bestArr));
+            }
+            routes.add(r);
+        }
+        o.add("routes", routes);
+        return o;
+    }
+
     // ------------------------------------------------------------------ helpers
     /** Seconds until a train standing at a station leaves (stop time minus time waited), or -1 if unknown. */
     @SuppressWarnings("unchecked")

@@ -33,6 +33,11 @@ public final class MaglevClient {
     /** Called when the server sends menu data: open the window, or refresh it if it's already open. */
     public static void receive(String json) {
         Minecraft mc = Minecraft.getInstance();
+        if (json.contains("\"mode\":\"phone\"")) {   // the Maglev Phone app
+            if (mc.screen instanceof PhoneScreen ps) ps.update(json);
+            else mc.setScreen(new PhoneScreen(json));
+            return;
+        }
         if (mc.screen instanceof MaglevScreen s) s.update(json);
         else mc.setScreen(new MaglevScreen(json));
     }
