@@ -43,6 +43,12 @@
 - 🚉 **Platform screen for everyone**: where the train is right now (*heading to Lodestone, 1.4 km to go*), when it reaches your platform, where it goes next, and a *doors close in 12 s* countdown while it's in
 - 💺 **No slipping through walls**: Create can't hold a *standing* player inside a car at full speed, so above 30 b/s on autopilot anyone standing on the train's floor is sat down (people on the platform are never touched)
 - 🧹 **Clean line**: sand and gravel above cuts become solid stone so nothing falls on the track, and loose items (seeds, loot) are swept off while building and by Repair
+- 🗺️ **Live route map**: the Map tab shows the whole line, every station, and where each train is right now (direction and speed)
+- 🔊 **Sounds**: a maglev hum that rises with speed, an arrival jingle, a doors-closing ping and a departure bell
+- 🏆 **Ride stats and achievements**: distance, top speed, rides and stations visited, plus 7 achievements (Stats tab)
+- 🎨 **Train colours**: Classic, Scarlet, Emerald, Sunset or Midnight for new trains
+- 📍 **Xaero's Minimap**: one click posts every station as a waypoint you can add
+- ⚙️ **Customisable**: speed, acceleration, stop time, colour, and switches for sounds, auto-seat and info screens
 - 🔥 **Conductors that can't die**: Blaze Burners sit beside the cab controls, out of your way when you drive yourself
 - ⚡ **Fast**: up to **100 blocks/s (360 km/h)** on autopilot, with manual driving capped (default 40) so standing players don't get left behind
 - 🧲 **Floats**: hidden wheels and magnetic sparks under the train

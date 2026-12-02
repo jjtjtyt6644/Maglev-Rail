@@ -106,6 +106,10 @@ public final class MaglevStart {
             Map<?, ?> trains = (Map<?, ?>) pub.findGetter(mgr, "trains", Map.class).invoke(railways);
             if (trains.isEmpty()) { src.sendSystemMessage(Component.literal("No trains.")); return 0; }
             src.sendSystemMessage(Component.literal(etaLine(src.getServer())).withStyle(ChatFormatting.YELLOW));
+            StringBuilder mp = new StringBuilder("Map:");
+            for (double[] tp : Announcer.trainPositions(src.getServer()))
+                mp.append(String.format(" [x=%.0f %s %.0f b/s]", tp[0], tp[1] > 0 ? "east" : tp[1] < 0 ? "west" : "stopped", tp[2]));
+            src.sendSystemMessage(Component.literal(mp.toString()).withStyle(ChatFormatting.GRAY));
             MethodHandles.Lookup rt = MethodHandles.privateLookupIn(runtimeCls, MethodHandles.lookup());
             for (Object t : trains.values()) {
                 boolean fwd = (boolean) virt(train, "hasForwardConductor", boolean.class).invoke(t);

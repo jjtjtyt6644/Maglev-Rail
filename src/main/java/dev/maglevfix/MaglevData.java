@@ -12,10 +12,30 @@ public final class MaglevData {
 
     public static int open(net.minecraft.commands.CommandSourceStack src) {
         if (src.getEntity() instanceof ServerPlayer p && p.connection.hasChannel(MenuPayload.TYPE)) {
-            PacketDistributor.sendToPlayer(p, new MenuPayload(json(src.getServer()).toString()));
+            JsonObject o = json(src.getServer());
+            o.add("stats", stats(src.getServer(), p));
+            PacketDistributor.sendToPlayer(p, new MenuPayload(o.toString()));
             return 1;
         }
         return MaglevMenu.show(src);
+    }
+
+    static JsonObject stats(MinecraftServer s, ServerPlayer p) {
+        RideStats.Player st = RideStats.get(s).of(p.getUUID());
+        JsonObject o = new JsonObject();
+        o.addProperty("distance", st.distance);
+        o.addProperty("top", st.topSpeed);
+        o.addProperty("rides", st.rides);
+        o.addProperty("visited", st.visited.size());
+        o.addProperty("stations", BuilderJob.of(s).stations.stream().filter(x -> !x.twin).count());
+        JsonArray ach = new JsonArray();
+        for (String[] a : RideStats.ACHIEVEMENTS) {
+            JsonObject e = new JsonObject();
+            e.addProperty("title", a[1]); e.addProperty("desc", a[2]); e.addProperty("got", st.achievements.contains(a[0]));
+            ach.add(e);
+        }
+        o.add("achievements", ach);
+        return o;
     }
 
     static JsonObject json(MinecraftServer s) {
@@ -33,6 +53,10 @@ public final class MaglevData {
         set.addProperty("accel", MaglevConfig.ACCELERATION.get());
         set.addProperty("wait", MaglevConfig.STATION_WAIT.get());
         set.addProperty("boost", MaglevConfig.BOOST.get());
+        set.addProperty("colour", MaglevConfig.COLOUR.get());
+        set.addProperty("sounds", MaglevConfig.SOUNDS.get());
+        set.addProperty("autoseat", MaglevConfig.AUTOSEAT.get());
+        set.addProperty("screens", MaglevConfig.SCREENS.get());
         o.add("settings", set);
         JsonArray st = new JsonArray();
         int i = 1;
@@ -55,6 +79,23 @@ public final class MaglevData {
         JsonArray trains = new JsonArray();
         for (String l : MaglevStart.statusLines(s)) trains.add(l);
         o.add("trains", trains);
+        // route map: line extent, stations, trains
+        JsonObject map = new JsonObject();
+        if (j.hasLine()) {
+            int west = j.stations.isEmpty() ? 0 : j.stations.get(0).x - BuilderJob.STATION_X_OFFSET;
+            map.addProperty("west", west);
+            map.addProperty("east", west + j.built() + BuilderJob.SECTION);
+            JsonArray ts = new JsonArray();
+            try {
+                for (double[] t : Announcer.trainPositions(s)) {
+                    JsonObject e = new JsonObject();
+                    e.addProperty("x", t[0]); e.addProperty("dir", t[1]); e.addProperty("v", t[2]);
+                    ts.add(e);
+                }
+            } catch (Throwable ignored) { }
+            map.add("trains", ts);
+        }
+        o.add("map", map);
         return o;
     }
 }

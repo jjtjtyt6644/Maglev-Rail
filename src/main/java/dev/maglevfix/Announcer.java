@@ -39,6 +39,9 @@ public final class Announcer {
     private static final int SEND_EVERY = 5;       // ticks between screen updates
     private static final Map<UUID, String> lastStop = new HashMap<>();
     private static final Map<UUID, String> chimed = new HashMap<>();
+    private static final Map<UUID, Long> lastHum = new HashMap<>();
+    private static final java.util.Set<UUID> riding = new java.util.HashSet<>();
+    private static final Map<UUID, Integer> doorPing = new HashMap<>();
     private static boolean broken;
 
     private static Class<?> cce, trainCls, gs, nav, runtimeCls, scheduleCls, contraptionCls, ace;
@@ -109,11 +112,12 @@ public final class Announcer {
                 Entity car = carUnderFoot(p);                      // standing on a train's floor?
                 if (car != null) {
                     Object train = trainOf(car);
-                    if (train != null && onAutopilot(train) && Math.abs((double) speed.invoke(train)) * 20 > SAFE_SPEED) seat(p, car);
+                    if (train != null && MaglevConfig.AUTOSEAT.get() && onAutopilot(train) && Math.abs((double) speed.invoke(train)) * 20 > SAFE_SPEED) seat(p, car);
                     else if (send && train != null) rider(p, train);
                     continue;
                 }
                 lastStop.remove(p.getUUID());
+                riding.remove(p.getUUID());
                 if (send) platform(s, p);
             }
         } catch (Throwable t) {
@@ -129,6 +133,10 @@ public final class Announcer {
         Object dest = destination.invoke(navigation.invoke(train));
         double v = Math.abs((double) speed.invoke(train)) * 20;
         String kmh = Math.round(v * 3.6) + " km/h";
+        MinecraftServer server = p.getServer();
+        boolean boarded = riding.add(p.getUUID());
+        if (server != null) RideStats.get(server).ride(server, p, v, SEND_EVERY / 20.0, here != null ? (String) name.invoke(here) : null, boarded);
+        if (MaglevConfig.SOUNDS.get()) sounds(p, v, here != null ? departsIn(train) : -1);
         if (here != null) {
             String st = (String) name.invoke(here);
             int left = departsIn(train);
@@ -138,7 +146,8 @@ public final class Announcer {
                     Component.literal("■ " + st).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD)
                             .append(Component.literal("  ·  " + sub.toLowerCase()).withStyle(ChatFormatting.GRAY)));
         } else {
-            if (v > 1) lastStop.remove(p.getUUID());
+            if (v > 1 && lastStop.remove(p.getUUID()) != null && MaglevConfig.SOUNDS.get())   // just left a station
+                p.playNotifySound(SoundEvents.NOTE_BLOCK_BELL.value(), SoundSource.MASTER, 0.6f, 0.8f);
             String next = dest != null ? (String) name.invoke(dest) : "Maglev";
             String sub = kmh;
             if (dest != null) {
@@ -153,8 +162,29 @@ public final class Announcer {
         }
     }
 
+    /** Maglev hum that rises with speed, and a "doors closing" ping 3 s before departure. */
+    private static void sounds(ServerPlayer p, double v, int departIn) {
+        long now = p.level().getGameTime();
+        if (v > 5 && now - lastHum.getOrDefault(p.getUUID(), 0L) >= 30) {
+            lastHum.put(p.getUUID(), now);
+            float pitch = (float) Math.min(1.6, 0.5 + v / 120);
+            p.playNotifySound(SoundEvents.BEACON_AMBIENT, SoundSource.AMBIENT, (float) Math.min(0.5, 0.15 + v / 400), pitch);
+        }
+        if (departIn >= 0 && departIn <= 3) {
+            if (doorPing.getOrDefault(p.getUUID(), -1) != departIn && departIn == 3) {
+                p.playNotifySound(SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.MASTER, 0.7f, 1.4f);
+                p.playNotifySound(SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.MASTER, 0.7f, 1.06f);
+            }
+            doorPing.put(p.getUUID(), departIn);
+        }
+    }
+
     private static void arrivalTitle(ServerPlayer p, String station) {
-        p.playNotifySound(SoundEvents.NOTE_BLOCK_CHIME.value(), SoundSource.MASTER, 0.8f, 1.2f);
+        if (MaglevConfig.SOUNDS.get()) {   // little arrival jingle: chord
+            p.playNotifySound(SoundEvents.NOTE_BLOCK_CHIME.value(), SoundSource.MASTER, 0.8f, 1.0f);
+            p.playNotifySound(SoundEvents.NOTE_BLOCK_CHIME.value(), SoundSource.MASTER, 0.6f, 1.26f);
+            p.playNotifySound(SoundEvents.NOTE_BLOCK_CHIME.value(), SoundSource.MASTER, 0.5f, 1.5f);
+        }
         if (p.connection.hasChannel(ScreenPayload.TYPE)) return;   // the top screen already says it
         p.connection.send(new ClientboundSetTitlesAnimationPacket(5, 50, 15));
         p.connection.send(new ClientboundSetTitleTextPacket(Component.literal(station).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD)));
@@ -256,7 +286,7 @@ public final class Announcer {
         }
         int sec = (int) Math.round(next.eta());
         boolean soon = sec < 20;
-        if (soon && !at.name.equals(chimed.put(p.getUUID(), at.name))) p.playNotifySound(SoundEvents.NOTE_BLOCK_BELL.value(), SoundSource.MASTER, 0.9f, 1.0f);
+        if (soon && !at.name.equals(chimed.put(p.getUUID(), at.name)) && MaglevConfig.SOUNDS.get()) p.playNotifySound(SoundEvents.NOTE_BLOCK_BELL.value(), SoundSource.MASTER, 0.9f, 1.0f);
         if (!soon) chimed.remove(p.getUUID());
         show(p, new ScreenPayload(head, soon ? "Train arriving" : "Next train in " + clock(sec),
                         "Train is " + next.where() + "   ·   to " + next.towards(),
@@ -264,6 +294,32 @@ public final class Announcer {
                 Component.literal("▣ " + at.name + "  ·  ").withStyle(ChatFormatting.AQUA)
                         .append(Component.literal(soon ? "train arriving - stand behind the yellow line" : "next train in " + clock(sec)).withStyle(soon ? ChatFormatting.YELLOW : ChatFormatting.WHITE))
                         .append(Component.literal("  → " + next.towards()).withStyle(ChatFormatting.GRAY)));
+    }
+
+    /** For the route map: [x, heading (+1 east / -1 west / 0 stopped)] of every autopilot/manual train on this line. */
+    static List<double[]> trainPositions(MinecraftServer s) throws Throwable {
+        init();
+        List<double[]> out = new java.util.ArrayList<>();
+        BuilderJob j = BuilderJob.of(s);
+        BlockPos westPos = j.stations.stream().filter(st -> !st.twin).map(BuilderJob.Station::pos).findFirst().orElse(null);
+        Class<?> carriageCls = Class.forName(P + "content.trains.entity.Carriage");
+        Class<?> tp = Class.forName(P + "content.trains.entity.TravellingPoint");
+        Class<?> graphCls = Class.forName(P + "content.trains.graph.TrackGraph");
+        MethodHandle carriages = MethodHandles.publicLookup().findGetter(trainCls, "carriages", List.class);
+        MethodHandle lead = MethodHandles.publicLookup().findVirtual(carriageCls, "getLeadingPoint", MethodType.methodType(tp));
+        MethodHandle pos = MethodHandles.publicLookup().findVirtual(tp, "getPosition", MethodType.methodType(Vec3.class, graphCls));
+        for (Object t : ((Map<?, ?>) trainsGetter.invoke(railwaysGetter.invoke())).values()) {
+            if (!onLine(t, westPos)) continue;
+            List<?> cars = (List<?>) carriages.invoke(t);
+            if (cars.isEmpty()) continue;
+            Object graph = graphGetter.invoke(t);
+            Vec3 a = (Vec3) pos.invoke(lead.invoke(cars.get(0)), graph);
+            Vec3 b = (Vec3) pos.invoke(lead.invoke(cars.get(cars.size() - 1)), graph);
+            double v = (double) speed.invoke(t);
+            double heading = Math.abs(v) < 0.01 ? 0 : Math.signum(a.x - b.x) * Math.signum(v);
+            out.add(new double[]{(a.x + b.x) / 2, heading, Math.abs(v) * 20});
+        }
+        return out;
     }
 
     // ------------------------------------------------------------------ helpers
@@ -283,6 +339,7 @@ public final class Announcer {
     private static String km(double blocks) { return blocks >= 1000 ? String.format("%.1f km", blocks / 1000) : Math.round(blocks) + " m"; }
 
     private static void show(ServerPlayer p, ScreenPayload screen, Component fallback) {
+        if (!MaglevConfig.SCREENS.get()) return;
         if (p.connection.hasChannel(ScreenPayload.TYPE)) PacketDistributor.sendToPlayer(p, screen);
         else p.connection.send(new ClientboundSetActionBarTextPacket(fallback));
     }

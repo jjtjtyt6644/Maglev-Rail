@@ -22,7 +22,8 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  */
 public final class BuilderJob extends SavedData {
     public static final int SECTION = 256;   // the start station section built by place.mcfunction (gen_maglev.py SECTION)
-    private static final int STATION_X = 107, STATION_DY = 1, STATION_DZ = 2;   // start station block, relative to /maglev build spot
+    private static final int STATION_X = 107, STATION_DY = 1, STATION_DZ = 2;
+    static final int STATION_X_OFFSET = STATION_X, TRAIN_LEN = 121;   // start station block, relative to /maglev build spot
     private static final int STOP_EVERY = 2048, STOP_HALF = 128;                 // a stop every 2 km, 256-block platform
     private static final String[] NAMES = {"Azure Junction", "Scarlet Pass", "Lodestone", "Flux Valley", "Neodymium Heights",
             "Galena Park", "Tesla Point", "Ferrous Falls", "Polarity Bay", "Magnetar", "Coil Harbour", "Levitas"};
@@ -238,6 +239,7 @@ public final class BuilderJob extends SavedData {
                 .withSuppressedOutput().withPermission(2);
         s.getCommands().performPrefixedCommand(at, "kill @e[type=minecraft:marker,tag=maglev_head]");
         s.getCommands().performPrefixedCommand(at, "function maglevtrain:place");
+        paint(s, at, MaglevConfig.COLOUR.get());
         for (int cx = (ox - 4) >> 4; cx < (ox + SECTION - SEG) >> 4; cx++)   // keep only the far end (builder start) forced
             for (int cz = (oz - 1) >> 4; cz <= (oz + Z_SPAN) >> 4; cz++)
                 lvl.setChunkForced(cx, cz, false);
@@ -248,6 +250,21 @@ public final class BuilderJob extends SavedData {
         broadcast(s, "Station + train built! Laying " + TOTAL + " blocks of guideway east... (you can ride while it builds)", ChatFormatting.WHITE);
         s.getPlayerList().broadcastSystemMessage(Component.literal("  Next: right-click the station block in the platform floor -> Assemble Train. ")
                 .withStyle(ChatFormatting.GRAY).append(MaglevMenu.button("[Menu]", "/maglev", "Open the Maglev menu")), false);
+    }
+
+    /** Colour schemes: swap the livery blocks of the freshly built train (glue box: x0..121, y1..4, z4..8). */
+    private static void paint(MinecraftServer s, CommandSourceStack at, String scheme) {
+        String[][] swap = switch (scheme) {
+            case "scarlet" -> new String[][]{{"blue_concrete", "red_concrete"}, {"light_blue_stained_glass", "pink_stained_glass"}, {"create:light_blue_seat", "create:red_seat"}};
+            case "emerald" -> new String[][]{{"blue_concrete", "green_concrete"}, {"light_blue_stained_glass", "lime_stained_glass"}, {"create:light_blue_seat", "create:green_seat"}};
+            case "sunset" -> new String[][]{{"blue_concrete", "orange_concrete"}, {"light_blue_stained_glass", "orange_stained_glass"}, {"create:light_blue_seat", "create:orange_seat"}};
+            case "midnight" -> new String[][]{{"white_concrete", "gray_concrete"}, {"blue_concrete", "cyan_concrete"}, {"light_blue_stained_glass", "cyan_stained_glass"}, {"create:light_blue_seat", "create:cyan_seat"}};
+            default -> new String[0][];
+        };
+        for (String[] sw : swap) {
+            String from = sw[0].contains(":") ? sw[0] : "minecraft:" + sw[0], to = sw[1].contains(":") ? sw[1] : "minecraft:" + sw[1];
+            s.getCommands().performPrefixedCommand(at, "fill ~ ~1 ~4 ~" + (TRAIN_LEN - 1) + " ~4 ~8 " + to + " replace " + from);
+        }
     }
 
     private boolean isNearHead(BlockPos p) { return left > 0 && p.getX() >= x - SEG * 2; }

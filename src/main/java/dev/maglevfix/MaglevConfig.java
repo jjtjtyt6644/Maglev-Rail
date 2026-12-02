@@ -10,6 +10,9 @@ public final class MaglevConfig {
     public static final ModConfigSpec.DoubleValue ACCELERATION;
     public static final ModConfigSpec.DoubleValue MANUAL_SPEED;
     public static final ModConfigSpec.IntValue STATION_WAIT;
+    public static final ModConfigSpec.ConfigValue<String> COLOUR;
+    public static final ModConfigSpec.BooleanValue SOUNDS, AUTOSEAT, SCREENS;
+    public static final java.util.List<String> SCHEMES = java.util.List.of("classic", "scarlet", "emerald", "sunset", "midnight");
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -24,6 +27,11 @@ public final class MaglevConfig {
                 .defineInRange("manualSpeed", 40.0, 5.0, 1000.0);
         STATION_WAIT = b.comment("Autopilot: seconds the train waits (doors open) at every station before leaving.")
                 .defineInRange("stationWaitSeconds", 20, 3, 600);
+        COLOUR = b.comment("Colour scheme for NEW trains: classic, scarlet, emerald, sunset, midnight")
+                .define("trainColour", "classic", o -> o instanceof String str && SCHEMES.contains(str));
+        SOUNDS = b.comment("Maglev hum, door chimes and arrival/departure sounds").define("sounds", true);
+        AUTOSEAT = b.comment("Sit standing riders down when an autopilot train goes faster than 30 b/s").define("autoSeat", true);
+        SCREENS = b.comment("Passenger-information screens (on the train and on platforms)").define("screens", true);
         SPEC = b.build();
     }
 

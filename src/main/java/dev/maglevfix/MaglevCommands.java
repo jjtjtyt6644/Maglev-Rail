@@ -29,6 +29,45 @@ public final class MaglevCommands {
                                                     .withStyle(ChatFormatting.AQUA), true);
                                             return 1;
                                         }))))
+                .then(Commands.literal("colour")
+                        .then(Commands.argument("scheme", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                .suggests((c, b) -> net.minecraft.commands.SharedSuggestionProvider.suggest(MaglevConfig.SCHEMES, b))
+                                .executes(c -> {
+                                    String v = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "scheme").toLowerCase();
+                                    if (!MaglevConfig.SCHEMES.contains(v)) { c.getSource().sendFailure(Component.literal("Colours: " + String.join(", ", MaglevConfig.SCHEMES))); return 0; }
+                                    MaglevConfig.COLOUR.set(v); MaglevConfig.SPEC.save();
+                                    c.getSource().sendSuccess(() -> Component.literal("New trains will be " + v + ".").withStyle(ChatFormatting.AQUA), true);
+                                    return 1;
+                                })))
+                .then(Commands.literal("toggle")
+                        .then(Commands.argument("option", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                .suggests((c, b) -> net.minecraft.commands.SharedSuggestionProvider.suggest(java.util.List.of("sounds", "autoseat", "screens"), b))
+                                .executes(c -> {
+                                    String o = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "option").toLowerCase();
+                                    var val = switch (o) { case "sounds" -> MaglevConfig.SOUNDS; case "autoseat" -> MaglevConfig.AUTOSEAT; case "screens" -> MaglevConfig.SCREENS; default -> null; };
+                                    if (val == null) { c.getSource().sendFailure(Component.literal("Options: sounds, autoseat, screens")); return 0; }
+                                    val.set(!val.get()); MaglevConfig.SPEC.save();
+                                    boolean now = val.get();
+                                    c.getSource().sendSuccess(() -> Component.literal(o + " " + (now ? "ON" : "OFF")).withStyle(ChatFormatting.AQUA), true);
+                                    return 1;
+                                })))
+                .then(Commands.literal("xaero").executes(c -> {
+                    // Xaero's Minimap turns these chat lines into clickable "add waypoint" links
+                    BuilderJob j = BuilderJob.of(c.getSource().getServer());
+                    int n = 0;
+                    for (BuilderJob.Station st : j.stations) {
+                        if (st.twin) continue;
+                        String nm = st.name.replace(":", "");
+                        String ini = nm.isEmpty() ? "M" : nm.substring(0, Math.min(2, nm.length())).toUpperCase();
+                        c.getSource().sendSystemMessage(Component.literal("xaero-waypoint:" + nm + ":" + ini + ":" + st.x + ":" + (st.y + 1) + ":" + st.z
+                                + ":" + (n % 16) + ":false:0:Internal-overworld-waypoints"));
+                        n++;
+                    }
+                    int count = n;
+                    c.getSource().sendSuccess(() -> Component.literal(count == 0 ? "No stations yet." : "Click each station above (Xaero's Minimap) to add it as a waypoint.")
+                            .withStyle(ChatFormatting.AQUA), false);
+                    return 1;
+                }))
                 .then(Commands.literal("manualspeed")
                         .then(Commands.argument("blocksPerSecond", DoubleArgumentType.doubleArg(5, 1000)).executes(c -> {
                             MaglevConfig.MANUAL_SPEED.set(DoubleArgumentType.getDouble(c, "blocksPerSecond")); MaglevConfig.SPEC.save();

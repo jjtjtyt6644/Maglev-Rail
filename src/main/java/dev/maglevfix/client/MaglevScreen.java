@@ -21,14 +21,15 @@ import net.minecraft.util.FormattedCharSequence;
  * fresh data; the open window also refreshes itself every 2 seconds.
  */
 public class MaglevScreen extends Screen {
-    private static final int W = 400, H = 250, SIDE = 108, R = 6;
+    private static final int W = 410, H = 272, SIDE = 108, R = 6;
+    private static final int T_LINE = 0, T_TRAIN = 1, T_MAP = 2, T_STATIONS = 3, T_STATS = 4, T_SETTINGS = 5, T_GUIDE = 6, T_UPDATES = 7;
     private static final int WIN = 0xF70E1015, SIDEBG = 0xFF0B0C10, CARD = 0xFF14161C, CARD_HI = 0xFF1B1E26, INSET = 0xFF0F1116,
             BORDER = 0x18FFFFFF, TEXT = 0xFFE6E8EE, MUTED = 0xFF8B92A1, DIM = 0xFF5C6373,
             ACCENT = 0xFF3FA9FF, RED = 0xFFFF5A64, OK = 0xFF4CD787, WARN = 0xFFFFC23D;
-    private static final String[] TABS = {"Line", "Train", "Stations", "Settings", "Guide", "Updates"};
-    private static final String[] SUBS = {"Build and look after the guideway", "Autopilot and live train status",
-            "Rename and travel between stops", "Speed, stop time and more", "How everything works", "Version and one-click updates"};
-    private static final String[] ICONS = {"◆", "▶", "⌂", "⚙", "?", "↻"};
+    private static final String[] TABS = {"Line", "Train", "Map", "Stations", "Stats", "Settings", "Guide", "Updates"};
+    private static final String[] SUBS = {"Build and look after the guideway", "Autopilot and live train status", "Live route map",
+            "Rename and travel between stops", "Your rides and achievements", "Speed, colours, sounds and more", "How everything works", "Version and one-click updates"};
+    private static final String[] ICONS = {"\u25C6", "\u25B6", "\u2261", "\u2302", "\u2605", "\u2699", "?", "\u21BB"};
     private static int tab = 0;
 
     private JsonObject data;
@@ -54,7 +55,7 @@ public class MaglevScreen extends Screen {
 
     public void update(String json) {
         this.data = JsonParser.parseString(json).getAsJsonObject();
-        if (tab == 2) {   // keep what's being typed into the name boxes
+        if (tab == T_STATIONS) {   // keep what's being typed into the name boxes
             boolean typing = nameBoxes.stream().anyMatch(EditBox::isFocused);
             if (!typing) rebuild();
         }
@@ -135,7 +136,7 @@ public class MaglevScreen extends Screen {
         clearWidgets();
         nameBoxes.clear();
         wx = (width - W) / 2; wy = (height - H) / 2;
-        if (tab == 2) {
+        if (tab == T_STATIONS) {
             JsonArray st = arr("stations");
             int x = wx + SIDE + 16, y = wy + 44;
             for (int i = scroll; i < Math.min(st.size(), scroll + 6); i++) {
@@ -153,7 +154,7 @@ public class MaglevScreen extends Screen {
     @Override
     public void tick() {
         long now = System.currentTimeMillis();   // live data while open (not while typing a name)
-        if (now - lastRefresh > 2000 && tab <= 2 && nameBoxes.stream().noneMatch(EditBox::isFocused)
+        if (now - lastRefresh > 2000 && tab <= T_STATS && nameBoxes.stream().noneMatch(EditBox::isFocused)
                 && minecraft != null && minecraft.player != null) {
             lastRefresh = now;
             minecraft.player.connection.sendCommand("maglev menu");
@@ -185,7 +186,7 @@ public class MaglevScreen extends Screen {
 
         // tabs
         for (int i = 0; i < TABS.length; i++) {
-            int ty = wy + 42 + i * 21;
+            int ty = wy + 40 + i * 20;
             boolean sel = tab == i, in = mx >= wx + 6 && mx < wx + SIDE - 6 && my >= ty && my < ty + 18;
             float hv = hoverAnim("tab" + i, in || sel);
             if (hv > 0.01f) rr(g, wx + 6, ty, SIDE - 12, 18, 4, mix(0x00FFFFFF, sel ? 0x1FFFFFFF : 0x0FFFFFFF, hv));
@@ -204,7 +205,7 @@ public class MaglevScreen extends Screen {
             int bx = wx + 26 + font.width(v);
             rr(g, bx, wy + H - 40, font.width("update") + 10, 12, 6, 0xFF143A26);
             label(g, "update", bx + 5, wy + H - 38, OK);
-            hits.add(new Hit(bx, wy + H - 40, font.width("update") + 10, 12, () -> { tab = 5; rebuild(); }));
+            hits.add(new Hit(bx, wy + H - 40, font.width("update") + 10, 12, () -> { tab = T_UPDATES; rebuild(); }));
         }
         label(g, "N  open  ·  Esc  close", wx + 12, wy + H - 22, DIM);
 
@@ -215,11 +216,13 @@ public class MaglevScreen extends Screen {
         g.fill(cx, cy + 14, cx + cw, cy + 15, a(BORDER));
         int y0 = cy + 24;
         switch (tab) {
-            case 0 -> drawLine(g, mx, my, cx, y0, cw);
-            case 1 -> drawTrain(g, mx, my, cx, y0, cw);
-            case 2 -> drawStations(g, mx, my, cx, y0 + 8, cw);
-            case 3 -> drawSettings(g, mx, my, cx, y0, cw);
-            case 4 -> drawGuide(g, cx, y0, cw);
+            case T_LINE -> drawLine(g, mx, my, cx, y0, cw);
+            case T_TRAIN -> drawTrain(g, mx, my, cx, y0, cw);
+            case T_MAP -> drawMap(g, mx, my, cx, y0, cw);
+            case T_STATIONS -> drawStations(g, mx, my, cx, y0 + 8, cw);
+            case T_STATS -> drawStats(g, cx, y0, cw);
+            case T_SETTINGS -> drawSettings(g, mx, my, cx, y0, cw);
+            case T_GUIDE -> drawGuide(g, cx, y0, cw);
             default -> drawUpdates(g, mx, my, cx, y0, cw);
         }
 
@@ -325,37 +328,62 @@ public class MaglevScreen extends Screen {
             String tp = "tp @s " + s.get("x").getAsInt() + " " + (s.get("y").getAsInt() + 1) + " " + s.get("z").getAsInt();
             button(g, mx, my, x + w - 46, ry + 4, 42, 19, "TP", ACCENT, () -> { cmd(tp, null); onClose(); });
         }
-        label(g, st.size() > 6 ? "Scroll for more (" + st.size() + " stations)" : "Trains pick up new names by themselves.", x, wy + H - 22, DIM);
+        button(g, mx, my, x + w - 118, wy + H - 28, 118, 18, "Add all to Xaero map", ACCENT, () -> cmd("maglev xaero", "Click the stations in chat"));
+        label(g, st.size() > 6 ? "Scroll for more (" + st.size() + ")" : "Names update trains by themselves.", x, wy + H - 22, DIM);
     }
 
     private void drawSettings(GuiGraphics g, int mx, int my, int x, int y, int w) {
         JsonObject s = obj("settings");
-        row(g, mx, my, x, y, w, "Top speed", fmt(num(s, "top")) + " b/s  ·  " + Math.round(num(s, "top") * 3.6) + " km/h",
+        row(g, mx, my, x, y, w, "Top speed", fmt(num(s, "top")) + " b/s  \u00B7  " + Math.round(num(s, "top") * 3.6) + " km/h",
                 "maglev speed ", num(s, "top"), new double[]{60, 100, 150, 200}, 10, 1000, 10);
-        row(g, mx, my, x, y + 37, w, "Manual driving", fmt(num(s, "manual")) + " b/s",
+        row(g, mx, my, x, y + 31, w, "Manual driving", fmt(num(s, "manual")) + " b/s",
                 "maglev manualspeed ", num(s, "manual"), new double[]{20, 40, 60}, 5, 1000, 5);
-        row(g, mx, my, x, y + 74, w, "Acceleration", fmt(num(s, "accel")) + " b/s²",
+        row(g, mx, my, x, y + 62, w, "Acceleration", fmt(num(s, "accel")) + " b/s\u00B2",
                 "maglev accel ", num(s, "accel"), new double[]{3, 10, 25}, 1, 200, 1);
-        row(g, mx, my, x, y + 111, w, "Stop time", fmt(num(s, "wait")) + " s at each station",
+        row(g, mx, my, x, y + 93, w, "Stop time", fmt(num(s, "wait")) + " s at each station",
                 "maglev wait ", num(s, "wait"), new double[]{10, 20, 30, 60}, 3, 600, 5);
-        boolean boost = s.has("boost") && s.get("boost").getAsBoolean();
-        rr(g, x, y + 148, w, 28, R, CARD);
-        label(g, "Speed boost for Create trains", x + 10, y + 158, TEXT);
-        // toggle switch
-        int tx = x + w - 38, ty = y + 155;
-        boolean in = mx >= tx && my >= ty && mx < tx + 28 && my < ty + 14;
-        float on = hoverAnim("boostKnob", boost);
-        rr(g, tx, ty, 28, 14, 7, mix(0xFF2A2E38, OK, on));
-        rr(g, tx + 2 + (int) (14 * on), ty + 2, 10, 10, 5, in ? 0xFFFFFFFF : 0xFFDDE1E8);
-        hits.add(new Hit(tx, ty, 28, 14, () -> cmd("maglev boost " + !boost, boost ? "Boost off" : "Boost on")));
-        label(g, "Running trains pick up changes by themselves.", x, wy + H - 22, DIM);
+        // colour scheme for new trains
+        rr(g, x, y + 124, w, 28, R, CARD);
+        label(g, "Train colour", x + 10, y + 134, MUTED);
+        String cur = s.has("colour") ? s.get("colour").getAsString() : "classic";
+        String[] names = {"classic", "scarlet", "emerald", "sunset", "midnight"};
+        int[] cols = {0xFF2A4DB0, 0xFFC8303A, 0xFF2E9E4A, 0xFFE07A1F, 0xFF22A6B8};
+        int cx = x + 84;
+        for (int i = 0; i < names.length; i++) {
+            String n = names[i];
+            int bw = font.width(n) + 16;
+            boolean sel = n.equals(cur), in = mx >= cx && my >= y + 129 && mx < cx + bw && my < y + 147;
+            float hv = hoverAnim("col" + n, in || sel);
+            rr(g, cx, y + 129, bw, 18, 4, mix(CARD_HI, mix(CARD_HI, cols[i], 0.35f), hv));
+            dot(g, cx + 5, y + 136, cols[i]);
+            label(g, n, cx + 12, y + 134, sel ? TEXT : MUTED);
+            hits.add(new Hit(cx, y + 129, bw, 18, () -> cmd("maglev colour " + n, "New trains: " + n)));
+            cx += bw + 3;
+        }
+        // switches
+        rr(g, x, y + 155, w, 28, R, CARD);
+        String[][] sw = {{"boost", "Speed boost", "maglev boost "}, {"sounds", "Sounds", "maglev toggle sounds"},
+                {"autoseat", "Auto-seat", "maglev toggle autoseat"}, {"screens", "Info screens", "maglev toggle screens"}};
+        int sx = x + 10;
+        for (String[] e : sw) {
+            boolean on = s.has(e[0]) && s.get(e[0]).getAsBoolean();
+            label(g, e[1], sx, y + 165, TEXT);
+            int tx = sx + font.width(e[1]) + 5, ty = y + 162;
+            float k = hoverAnim("sw" + e[0], on);
+            rr(g, tx, ty, 22, 12, 6, mix(0xFF2A2E38, OK, k));
+            rr(g, tx + 2 + (int) (10 * k), ty + 2, 8, 8, 4, 0xFFEFF1F5);
+            String c = e[0].equals("boost") ? e[2] + !on : e[2];
+            hits.add(new Hit(sx, ty - 2, tx + 22 - sx, 16, () -> cmd(c, e[1] + (on ? " off" : " on"))));
+            sx = tx + 30;
+        }
+        label(g, "Colour applies to trains you build next. Other changes are instant.", x, wy + H - 22, DIM);
     }
 
     private void row(GuiGraphics g, int mx, int my, int x, int y, int w, String name, String value, String command,
                      double cur, double[] presets, double min, double max, double step) {
-        rr(g, x, y, w, 32, R, CARD);
-        label(g, name, x + 10, y + 6, MUTED);
-        label(g, value, x + 10, y + 18, TEXT);
+        rr(g, x, y, w, 28, R, CARD);
+        label(g, name, x + 10, y + 4, MUTED);
+        label(g, value, x + 10, y + 15, TEXT);
         int bx = x + w - 6;
         for (int i = presets.length - 1; i >= 0; i--) {
             String l = fmt(presets[i]);
@@ -363,12 +391,12 @@ public class MaglevScreen extends Screen {
             bx -= bw + 3;
             double v = presets[i];
             boolean sel = Math.abs(cur - v) < 1e-6;
-            button(g, mx, my, bx, y + 7, bw, 18, l, sel ? OK : ACCENT, () -> cmd(command + fmt(v), name + " set to " + fmt(v)));
+            button(g, mx, my, bx, y + 5, bw, 18, l, sel ? OK : ACCENT, () -> cmd(command + fmt(v), name + " set to " + fmt(v)));
         }
         bx -= 22;
-        button(g, mx, my, bx, y + 7, 18, 18, "+", ACCENT, () -> cmd(command + fmt(Math.min(max, cur + step)), null));
+        button(g, mx, my, bx, y + 5, 18, 18, "+", ACCENT, () -> cmd(command + fmt(Math.min(max, cur + step)), null));
         bx -= 21;
-        button(g, mx, my, bx, y + 7, 18, 18, "-", ACCENT, () -> cmd(command + fmt(Math.max(min, cur - step)), null));
+        button(g, mx, my, bx, y + 5, 18, 18, "-", ACCENT, () -> cmd(command + fmt(Math.max(min, cur - step)), null));
     }
 
     private static final String[][] GUIDE = {
@@ -422,6 +450,93 @@ public class MaglevScreen extends Screen {
         label(g, "Updates install when you close Minecraft.", x, wy + H - 22, DIM);
     }
 
+    private void drawMap(GuiGraphics g, int mx, int my, int x, int y, int w) {
+        JsonObject m = obj("map");
+        JsonArray st = arr("stations");
+        if (!m.has("west") || st.isEmpty()) { label(g, "No line yet - build one on the Line tab.", x, y + 4, MUTED); return; }
+        double west = m.get("west").getAsDouble(), east = Math.max(west + 1, m.get("east").getAsDouble());
+        rr(g, x, y, w, 130, R, INSET);
+        int lx = x + 18, rx = x + w - 18, ly = y + 64;
+        java.util.function.DoubleUnaryOperator px = v -> lx + (rx - lx) * Math.max(0, Math.min(1, (v - west) / (east - west)));
+        // the line
+        rr(g, lx, ly - 2, rx - lx, 4, 2, 0xFF24364F);
+        // km ticks
+        for (int k = 0; k <= (int) ((east - west) / 1000); k++) {
+            int tx = (int) px.applyAsDouble(west + k * 1000.0);
+            g.fill(tx, ly + 4, tx + 1, ly + 7, a(0x40FFFFFF));
+            if (k % 2 == 0) { String t = k + " km"; label(g, t, tx - font.width(t) / 2, ly + 30, DIM); }
+        }
+        // stations
+        for (int i = 0; i < st.size(); i++) {
+            JsonObject s = st.get(i).getAsJsonObject();
+            int sx = (int) px.applyAsDouble(s.get("x").getAsDouble());
+            rr(g, sx - 4, ly - 4, 9, 9, 4, 0xFFE6E8EE);
+            rr(g, sx - 2, ly - 2, 5, 5, 2, 0xFF0B3A66);
+            String n = s.get("name").getAsString();
+            int nw = font.width(n), ny = i % 2 == 0 ? ly - 20 : ly + 12;
+            int nx = Math.max(x + 4, Math.min(x + w - 4 - nw, sx - nw / 2));
+            label(g, n, nx, ny, TEXT);
+            g.fill(sx, i % 2 == 0 ? ly - 10 : ly + 5, sx + 1, i % 2 == 0 ? ly - 5 : ly + 10, a(0x40FFFFFF));
+        }
+        // trains (live)
+        JsonArray tr = m.has("trains") ? m.getAsJsonArray("trains") : new JsonArray();
+        long blink = System.currentTimeMillis() / 400 % 2;
+        for (JsonElement e : tr) {
+            JsonObject t = e.getAsJsonObject();
+            int tx = (int) px.applyAsDouble(t.get("x").getAsDouble());
+            double dir = t.get("dir").getAsDouble(), v = t.get("v").getAsDouble();
+            int col = v < 1 ? OK : ACCENT;
+            rr(g, tx - 6, ly - 13, 13, 7, 3, col);
+            String arrow = dir > 0 ? "\u25B6" : dir < 0 ? "\u25C0" : "\u25A0";
+            if (v >= 1 || blink == 0) label(g, arrow, tx - 3, ly - 14, 0xFF0B0C10);
+        }
+        // legend + train list
+        int ly2 = y + 140;
+        dot(g, x, ly2 + 2, ACCENT); label(g, "moving", x + 8, ly2, MUTED);
+        dot(g, x + 56, ly2 + 2, OK); label(g, "at a station", x + 64, ly2, MUTED);
+        label(g, tr.size() + " train" + (tr.size() == 1 ? "" : "s") + " on the line  \u00B7  " + String.format("%.1f km", (east - west) / 1000), x + w - font.width(tr.size() + " trains on the line  \u00B7  00.0 km") , ly2, MUTED);
+        int i = 0;
+        for (JsonElement e : tr) {
+            if (i >= 3) break;
+            JsonObject t = e.getAsJsonObject();
+            double v = t.get("v").getAsDouble(), dir = t.get("dir").getAsDouble();
+            String line = "Train " + (i + 1) + ":  " + (v < 1 ? "stopped" : (dir > 0 ? "eastbound" : "westbound") + "  " + Math.round(v * 3.6) + " km/h")
+                    + "  \u00B7  " + String.format("%.1f km", (t.get("x").getAsDouble() - west) / 1000) + " from Maglev West";
+            label(g, line, x, ly2 + 14 + i * 11, TEXT);
+            i++;
+        }
+    }
+
+    private void drawStats(GuiGraphics g, int x, int y, int w) {
+        JsonObject s = obj("stats");
+        if (!s.has("distance")) { label(g, "No rides yet - hop on a train!", x, y + 4, MUTED); return; }
+        String[][] cards = {
+            {"Distance", String.format("%.1f km", s.get("distance").getAsDouble() / 1000)},
+            {"Top speed", Math.round(s.get("top").getAsDouble() * 3.6) + " km/h"},
+            {"Rides", String.valueOf(s.get("rides").getAsInt())},
+            {"Stations", s.get("visited").getAsInt() + " / " + s.get("stations").getAsInt()},
+        };
+        int cw = (w - 9) / 4;
+        for (int i = 0; i < 4; i++) {
+            int cx = x + i * (cw + 3);
+            rr(g, cx, y, cw, 36, R, CARD);
+            label(g, cards[i][0], cx + 7, y + 6, DIM);
+            label(g, cards[i][1], cx + 7, y + 20, TEXT);
+        }
+        section(g, "Achievements", x, y + 46);
+        JsonArray ach = s.getAsJsonArray("achievements");
+        int ay = y + 58;
+        for (int i = 0; i < ach.size(); i++) {
+            JsonObject a = ach.get(i).getAsJsonObject();
+            boolean got = a.get("got").getAsBoolean();
+            int col = i % 2, row = i / 2, ax = x + col * (w / 2 + 2), aw = w / 2 - 2;
+            rr(g, ax, ay + row * 26, aw, 23, 5, got ? 0xFF16261C : CARD);
+            label(g, got ? "\u2605" : "\u2606", ax + 6, ay + row * 26 + 3, got ? WARN : DIM);
+            label(g, a.get("title").getAsString(), ax + 18, ay + row * 26 + 3, got ? TEXT : MUTED);
+            label(g, font.plainSubstrByWidth(a.get("desc").getAsString(), aw - 22), ax + 18, ay + row * 26 + 13, DIM);
+        }
+    }
+
     private static String fmt(double v) { return v == Math.floor(v) ? String.valueOf((long) v) : String.format("%.1f", v); }
 
     // ------------------------------------------------------------------ input
@@ -442,7 +557,7 @@ public class MaglevScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double sx, double sy) {
-        if (tab == 2) {
+        if (tab == T_STATIONS) {
             int n = arr("stations").size();
             int ns = Math.max(0, Math.min(Math.max(0, n - 6), scroll - (int) Math.signum(sy)));
             if (ns != scroll) { scroll = ns; rebuild(); }
