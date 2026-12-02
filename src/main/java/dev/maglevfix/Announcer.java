@@ -42,6 +42,42 @@ public final class Announcer {
     private static final Map<UUID, Long> lastHum = new HashMap<>();
     private static final java.util.Set<UUID> riding = new java.util.HashSet<>();
     private static final Map<UUID, Integer> doorPing = new HashMap<>();
+    /** Maglev Phone alerts: wake me up at this station (display name); 'warned' = the 'next stop' heads-up was sent */
+    static final Map<UUID, String> alerts = new HashMap<>();
+    private static final java.util.Set<UUID> warned = new java.util.HashSet<>();
+
+    static int setAlert(net.minecraft.commands.CommandSourceStack src, String station) {
+        if (!(src.getEntity() instanceof ServerPlayer p)) return 0;
+        if (station == null || station.equalsIgnoreCase("off")) {
+            alerts.remove(p.getUUID()); warned.remove(p.getUUID());
+            src.sendSuccess(() -> Component.literal("☎ Stop alert off.").withStyle(ChatFormatting.GRAY), false);
+            return 1;
+        }
+        BuilderJob j = BuilderJob.of(src.getServer());
+        String match = null;
+        for (BuilderJob.Station st : j.mains(0)) if (st.name.equalsIgnoreCase(station.trim())) match = st.name;
+        if (match == null) { src.sendFailure(Component.literal("No station called " + station)); return 0; }
+        alerts.put(p.getUUID(), match); warned.remove(p.getUUID());
+        String m = match;
+        src.sendSuccess(() -> Component.literal("☎ I'll tell you when your train reaches " + m + ".").withStyle(ChatFormatting.AQUA), false);
+        return 1;
+    }
+
+    /** heads-up when the alert station is the next stop, and a loud alert when the train is there */
+    private static void checkAlert(ServerPlayer p, Object train, Object here, Object dest) throws Throwable {
+        String want = alerts.get(p.getUUID());
+        if (want == null) return;
+        if (here != null && disp(name.invoke(here)).equals(want)) {
+            alerts.remove(p.getUUID()); warned.remove(p.getUUID());
+            p.connection.send(new ClientboundSetTitlesAnimationPacket(5, 60, 15));
+            p.connection.send(new ClientboundSetTitleTextPacket(Component.literal("☎ " + want).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD)));
+            p.connection.send(new ClientboundSetSubtitleTextPacket(Component.literal("This is your stop - get off here").withStyle(ChatFormatting.WHITE)));
+            for (int i = 0; i < 3; i++) p.playNotifySound(SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.MASTER, 1f, 1.2f + i * 0.2f);
+        } else if (dest != null && disp(name.invoke(dest)).equals(want) && warned.add(p.getUUID())) {
+            p.sendSystemMessage(Component.literal("☎ Next stop: " + want + " - your stop. Get ready!").withStyle(ChatFormatting.AQUA));
+            p.playNotifySound(SoundEvents.NOTE_BLOCK_BELL.value(), SoundSource.MASTER, 0.8f, 1.4f);
+        }
+    }
     private static boolean broken;
 
     private static Class<?> cce, trainCls, gs, nav, runtimeCls, scheduleCls, contraptionCls, ace;
@@ -136,6 +172,7 @@ public final class Announcer {
         MinecraftServer server = p.getServer();
         boolean boarded = riding.add(p.getUUID());
         String label = server != null ? trainLabel(server, train) : null;
+        checkAlert(p, train, here, dest);
         String tag = label != null ? "  ·  " + label : "";
         if (server != null) RideStats.get(server).ride(server, p, v, SEND_EVERY / 20.0, here != null ? disp(name.invoke(here)) : null, boarded);
         if (MaglevConfig.SOUNDS.get()) sounds(p, v, here != null ? departsIn(train) : -1);
@@ -270,7 +307,7 @@ public final class Announcer {
         if (!j.hasLine() || p.level() != s.overworld()) return;
         BuilderJob.Station at = null;
         for (BuilderJob.Station st : j.stations)   // on a station platform? (station block sits in the platform floor)
-            if (!st.twin && Math.abs(j.frame().u(p.getX(), p.getZ()) - j.su(st) - 0.5) <= 130
+            if (!st.twin && Math.abs(j.frame().u(p.getX(), p.getZ()) - j.su(st) - 0.5) <= j.trainLen() + 10
                     && Math.abs(j.frame().v(p.getX(), p.getZ()) - j.sv(st) - 0.5) <= 3.5 && Math.abs(p.getY() - st.y) <= 5) { at = st; break; }
         if (at == null) { chimed.remove(p.getUUID()); return; }
         Next next = nextTrain(s, at.track, at.name);
@@ -369,6 +406,8 @@ public final class Announcer {
             else if (dest != null) st = "To " + disp(name.invoke(dest)) + " - " + km((double) distance.invoke(navigation.invoke(t))) + " to go";
             else st = "Waiting";
             o.addProperty("state", st);
+            String lbl = trainLabel(s, t);
+            if (lbl != null) o.addProperty("label", lbl);
             o.addProperty("ok", auto && !isPaused);
             List<?> cars = (List<?>) carriages.invoke(t);
             if (!cars.isEmpty()) {
@@ -459,7 +498,7 @@ public final class Announcer {
         int myPlatform = -1;
         for (int k = 0; k < BuilderJob.TRACKS; k++) {
             List<BuilderJob.Station> mk = j.mains(k);
-            if (mk.size() > nearest && Math.abs(pu - j.su(mk.get(nearest))) <= 130 && Math.abs(pv - j.sv(mk.get(nearest)) - 0.5) <= 3.5) myPlatform = k;
+            if (mk.size() > nearest && Math.abs(pu - j.su(mk.get(nearest))) <= j.trainLen() + 10 && Math.abs(pv - j.sv(mk.get(nearest)) - 0.5) <= 3.5) myPlatform = k;
         }
         String where;
         if (myTrain != null) {
@@ -541,6 +580,25 @@ public final class Announcer {
             routes.add(r);
         }
         o.add("routes", routes);
+        // --- extras for the phone apps: the line, the trains on it, where I am, compass targets, my alert
+        com.google.gson.JsonArray line = new com.google.gson.JsonArray();
+        for (BuilderJob.Station st : m0) {
+            com.google.gson.JsonObject e = new com.google.gson.JsonObject();
+            e.addProperty("name", st.name); e.addProperty("u", j.su(st)); e.addProperty("x", st.x); e.addProperty("z", st.z);
+            line.add(e);
+        }
+        o.add("line", line);
+        com.google.gson.JsonArray pos = new com.google.gson.JsonArray();
+        for (double[] t : trainPositions(s)) {
+            com.google.gson.JsonObject e = new com.google.gson.JsonObject();
+            e.addProperty("u", t[0]); e.addProperty("dir", t[1]); e.addProperty("v", t[2]); e.addProperty("platform", (int) t[3] + 1);
+            pos.add(e);
+        }
+        o.add("pos", pos);
+        try { o.add("trains", trainList(s)); } catch (Throwable ignored) {}
+        o.addProperty("me", pu);
+        o.addProperty("onLine", Math.abs(pv - 12) < 40 && pu > -200 && pu < j.su(m0.get(m0.size() - 1)) + 200);
+        o.addProperty("alert", alerts.getOrDefault(p.getUUID(), ""));
         return o;
     }
 

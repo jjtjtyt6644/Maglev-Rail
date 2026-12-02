@@ -24,7 +24,7 @@
 
 ## ✨ Features
 
-- 🖥️ **Maglev window**: press **N** (or type `/maglev`) for a Magma-style window with tabs:
+- 🖥️ **Maglev window**: press **N** (or type `/maglev`) for a Magma-style window that grows with your screen, with scrolling pages:
   - **Line**: build, extend, pause and repair, with a progress bar
   - **Train**: start the autopilot, and see live status for every train
   - **Stations**: rename and teleport to stations
@@ -33,12 +33,14 @@
   - **Updates**: version check and one-click updates from GitHub
 - 🚄 **One-click line**:
   - a start station with a canopy and a station block that's already bound to the track
-  - a **121-block, 4-car, 5-wide bullet train** styled after Japan's L0 Series: a long tapered nose, floor-to-ceiling windows, a glass roof strip and two seat rows
+  - a **5-wide bullet train of 2 to 8 cars** (4 cars = 121 blocks) styled after Japan's L0 Series: a long tapered nose, floor-to-ceiling windows, a glass roof strip and two seat rows
   - an **elevated U-shaped guideway** with alternating blue/red magnet coils, glowing guide strips and piers
   - **8 km built automatically**, with terrain loaded first so no piece is ever skipped. It keeps going after a restart.
+- 🚃 **Train length 2–8 cars**: pick it in the Build tab; platforms grow to fit, and the mod raises Create's 128-block assembly limit so long trains work
+- 💥 **Explosion-proof line**: creepers, TNT, ghasts and withers can't damage the guideway, piers or stations (switch in Settings)
 - 🧭 **Build in any direction**: east, south, west, north, or the way you face (Build tab arrow button or `/maglev plan dir`)
 - 🛡️ **Autopilot watchdog**: every 5 s it checks each train; a train that lost its schedule or reports *driver missing* is fixed on the spot
-- 📱 **Maglev Phone** (item, every player gets one on first join, or craft glass pane + redstone + iron): a journey-planner app like a UK rail app. It shows where you are (station, platform, or **which train you're on**, e.g. *P3 Local to Maglev West*), live **departures** from your station (platform, Local/Express, destination, time), and **Plan trip**: tap any station to see which platform and train to take, when it leaves and when you'll arrive. Works for everyone, not just operators.
+- 📱 **Maglev Phone** (item, every player gets one on first join, or craft glass pane + redstone + iron): a little phone with a lock screen, home screen and apps - **Journeys** (departures + trip planner), **Live Map** (every train and you on a line diagram), **Trains**, **Find** (compass to any station), **Alerts** (wakes you one stop before and at your stop), **Stats**, **Weather** and **Settings** (wallpapers, 24h clock). Notifications pop up when your train is about to leave. The Journeys app works like a UK rail app. It shows where you are (station, platform, or **which train you're on**, e.g. *P3 Local to Maglev West*), live **departures** from your station (platform, Local/Express, destination, time), and **Plan trip**: tap any station to see which platform and train to take, when it leaves and when you'll arrive. Works for everyone, not just operators.
 - 🗓️ **Schedule editor**: in the Trains tab, click a station to make that train stop there or skip it (custom express patterns)
 - 🛟 **Safety buttons**: *Stop all* (instant), *Resume*, and *To start* (returns every train to the first station and parks it; Start resumes). **Remove line** deletes the trains and clears the track piece by piece.
 - 📐 **Line planner (Build tab)**: choose the length (1–64 km), the number of stations (2–12) and every station's name *before* building. **Preview route** draws the line as a glowing placeholder path with a light column at each station spot, and checks the terrain (water, deep cuts, high bridges). Impossible plans are refused.

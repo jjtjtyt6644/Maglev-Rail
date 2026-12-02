@@ -36,7 +36,7 @@ public final class MaglevMenu {
         else m.append(Component.literal((j.built() + BuilderJob.SECTION) + " blocks, finished").withStyle(ChatFormatting.GREEN));
         m.append("\n");
 
-        m.append(button("[Build here]", "/maglev build", "Build a station + 4-car maglev where you stand, then lay 8 km of line EAST (on your south side)"))
+        m.append(button("[Build here]", "/maglev build", "Build a station + maglev trains where you stand, then lay the planned line"))
          .append(" ").append(button("[Extend +4 km]", "/maglev more", "Keep building the line further east"))
          .append(" ").append(button("[Pause]", "/maglev stop", "Pause the builder (Extend resumes)"))
          .append(" ").append(button("[Repair]", "/maglev check", "Stand by the track: finds and fixes gaps in the whole line"))

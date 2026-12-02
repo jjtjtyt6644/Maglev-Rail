@@ -28,6 +28,9 @@ public final class CreateSpeed {
                     & set(trains, "trainTurningTopSpeed", Math.max(14.0, topSpeed * 0.4))
                     & set(trains, "trainAcceleration", acceleration)
                     & set(trains, "manualTrainSpeedModifier", Math.min(1.0, manualSpeed / topSpeed));
+            // long trains: Create only assembles 128 blocks of train by default - an 8-car maglev is ~230
+            try { if (getInt(trains, "maxAssemblyLength") < 256) set(trains, "maxAssemblyLength", 256); }
+            catch (Throwable t) { LOG.warn("[Maglev] Couldn't raise Create's maxAssemblyLength (trains over 4 cars may not reverse): {}", t.toString()); }
             save(all);
             LOG.info("[Maglev] Create train speed set to {} b/s (manual {}), accel {} (all values set: {})", topSpeed, Math.min(topSpeed, manualSpeed), acceleration, ok);
             return ok;
@@ -37,14 +40,32 @@ public final class CreateSpeed {
         }
     }
 
+    private static int getInt(Object trains, String name) throws ReflectiveOperationException {
+        Object v = value(trains.getClass().getField(name).get(trains));
+        return v instanceof Number n ? n.intValue() : Integer.MAX_VALUE;   // unknown: leave it alone
+    }
+
+    /** the current value of one of Create's config entries (Integer / Float / Double), or null */
+    private static Object value(Object cfg) throws ReflectiveOperationException {
+        for (Class<?> c = cfg.getClass(); c != null; c = c.getSuperclass())
+            for (Method m : c.getDeclaredMethods())
+                if (m.getName().equals("get") && m.getParameterCount() == 0) { m.setAccessible(true); return m.invoke(cfg); }
+        return null;
+    }
+
     /** Calls set(value) on one of Create's ConfigFloat fields, matching whatever number type it takes. */
     private static boolean set(Object trains, String name, double value) throws ReflectiveOperationException {
         Object cfg = trains.getClass().getField(name).get(trains);
+        Object current = null;
+        try { current = value(cfg); } catch (ReflectiveOperationException ignored) {}
+        if (current == null && name.startsWith("max")) return false;   // never guess the type of a whole-number setting
         for (Class<?> c = cfg.getClass(); c != null; c = c.getSuperclass()) {
             for (Method m : c.getDeclaredMethods()) {
                 if (!m.getName().equals("set") || m.getParameterCount() != 1) continue;
                 Class<?> p = m.getParameterTypes()[0];
-                Object arg = (p == float.class || p == Float.class) ? (Object) (float) value : (Object) value;
+                Object arg = (p == float.class || p == Float.class) ? (Object) (float) value
+                        : (p == int.class || p == Integer.class || current instanceof Integer) ? (Object) (int) Math.round(value)
+                        : current instanceof Float ? (Object) (float) value : (Object) value;   // generic set(Object): match the stored type
                 m.setAccessible(true);
                 m.invoke(cfg, arg);
                 return true;

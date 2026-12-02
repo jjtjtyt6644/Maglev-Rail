@@ -274,17 +274,15 @@ P += [f"setblock ~{P0-2} ~0 ~{ZP1} {QST('east')}", f"setblock ~{P0-2} ~0 ~{ZP2} 
       f"setblock ~{P0} ~2 ~{ZP2} minecraft:oak_sign[rotation=4]{{front_text:{{messages:['\"\"','\"MAGLEV WEST\"','\"\"','\"\"']}}}}"]
 BRIDGE_X = P0 + 3
 bridge(BRIDGE_X, P)
-P.append("# ===== TRAINS (one per track) =====")
-for k in range(TRACKS):
-    dz = DZ * k
-    P.append(f"execute positioned ~0 ~1 ~{ZE1 + dz} run kill @e[type=create:super_glue,dx={LEN},dy=4,dz=5]")
-    for (key, b) in sorted(T.items(), key=lambda kv: ("bogey" in kv[1], kv[0])):
-        P.append(f"setblock ~{key[0]} ~{key[1]} ~{key[2] + dz} {b}")
-    for (x0, x1, *_r) in CARS:   # one glue box per carriage (gaps stay unglued)
-        n = x1 - x0 + 1
-        P.append(f"summon create:super_glue ~{x0 + n / 2:g} ~1 ~{ZC + dz}.5 {{From:[0.0d,0.0d,0.0d],To:[{n}.0d,4.0d,5.0d]}}")
-    P.append(f"setblock ~{STATION_X} ~1 ~{ZP2 + dz} create:track_station{{TargetTrack:[I;0,-1,{ZC - ZP2}],TargetDirection:0b}}")
 write("place", P)
+# ---- the train as separate car pieces: the mod composes rear + N middle cars + front (2-8 cars), one per track ----
+for name, (x0, x1, *_r) in (("car_rear", CARS[0]), ("car_mid", CARS[1]), ("car_front", CARS[-1])):
+    C = [f"# {name}: {x1 - x0 + 1} blocks long, anchored at its west end"]
+    for (key, b) in sorted(T.items(), key=lambda kv: ("bogey" in kv[1], kv[0])):
+        if x0 <= key[0] <= x1: C.append(f"setblock ~{key[0] - x0} ~{key[1]} ~{key[2]} {b}")
+    n = x1 - x0 + 1
+    C.append(f"summon create:super_glue ~{n / 2:g} ~1 ~{ZC}.5 {{From:[0.0d,0.0d,0.0d],To:[{n}.0d,4.0d,5.0d]}}")
+    write(name, C)
 
 SCHED = ("{Entries:["
          "{Instruction:{Id:\"create:destination\",Data:{Text:\"Maglev East\"}},Conditions:[[{Id:\"create:delay\",Data:{Value:15,TimeUnit:1}}]]},"
@@ -327,6 +325,7 @@ write("tick", [
 os.makedirs(os.path.join(ROOT, "data", "minecraft", "tags", "function"), exist_ok=True)
 open(os.path.join(ROOT, "data", "minecraft", "tags", "function", "tick.json"), "w").write('{"values":["maglevtrain:tick"]}\n')
 open(os.path.join(ROOT, "pack.mcmeta"), "w").write('{ "pack": { "pack_format": 48, "description": "Maglev line builder - /function maglevtrain:build" } }\n')
+print("car lengths", [c[1]-c[0]+1 for c in CARS], "front bogey rel", CARS[-1][4][1]-CARS[-1][0])
 print("tracks", TRACKS, "bridge x", BRIDGE_X, "train", LEN, "long,", len(T), "blocks; cars", [(c[0], c[1]) for c in CARS], "bogeys", [c[4] for c in CARS],
       "station x", STATION_X, "conductor seat x", CONDUCTOR_SEAT, "place cmds", len(P))
 

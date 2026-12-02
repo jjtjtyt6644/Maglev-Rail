@@ -56,6 +56,15 @@ public class MaglevFix {
             p.sendSystemMessage(net.minecraft.network.chat.Component.literal("☎ You got a Maglev Phone - right-click it to see trains, platforms and departures.")
                     .withStyle(net.minecraft.ChatFormatting.AQUA));
         });
+        // creepers, TNT, ghasts, withers: the maglev line is explosion-proof
+        NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.level.ExplosionEvent.Detonate.class, e -> {
+            if (e.getLevel() instanceof net.minecraft.server.level.ServerLevel lvl && MaglevConfig.PROTECT.get())
+                e.getAffectedBlocks().removeIf(p -> BuilderJob.protects(lvl, p));
+        });
+        NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.entity.living.LivingDestroyBlockEvent.class, e -> {   // withers, ravagers
+            if (e.getEntity().level() instanceof net.minecraft.server.level.ServerLevel lvl && MaglevConfig.PROTECT.get() && BuilderJob.protects(lvl, e.getPos()))
+                e.setCanceled(true);
+        });
         NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class, e -> MaglevCommands.register(e.getDispatcher()));
         NeoForge.EVENT_BUS.addListener(ServerStartedEvent.class, e -> {
             if (MaglevConfig.BOOST.get()) CreateSpeed.apply(MaglevConfig.TOP_SPEED.get(), MaglevConfig.ACCELERATION.get(), MaglevConfig.MANUAL_SPEED.get());

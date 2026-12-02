@@ -75,6 +75,14 @@ public final class Planner {
                             j.setDirty();
                             return report(c.getSource());
                         })))
+                .then(Commands.literal("cars").then(Commands.argument("cars", IntegerArgumentType.integer(BuilderJob.MIN_CARS, BuilderJob.MAX_CARS)).executes(c -> {
+                    BuilderJob j = BuilderJob.of(c.getSource().getServer());
+                    int old = j.planCars;
+                    j.planCars = IntegerArgumentType.getInteger(c, "cars"); j.fixPlan();
+                    if (j.planGeometry() == null) { j.planCars = old; c.getSource().sendFailure(Component.literal("Stations are too close for a train that long - make the line longer or use fewer stations.")); return 0; }
+                    j.setDirty();
+                    return report(c.getSource());
+                })))
                 .then(Commands.literal("preview").executes(c -> preview(c.getSource())))
                 .executes(c -> report(c.getSource()));
     }
@@ -85,7 +93,7 @@ public final class Planner {
         String err = BuilderJob.planError(src.getServer());
         if (err != null) { src.sendFailure(Component.literal(err)); return 0; }
         String way = j.planDir < 0 ? "the way you face" : Frame.NAMES[j.planDir];
-        src.sendSuccess(() -> Component.literal("Plan: " + j.planKm + " km " + way + ", " + j.planStations + " stations: " + String.join(" → ", j.planNames))
+        src.sendSuccess(() -> Component.literal("Plan: " + j.planKm + " km " + way + ", " + j.planCars + "-car trains, " + j.planStations + " stations: " + String.join(" → ", j.planNames))
                 .withStyle(ChatFormatting.AQUA), false);
         return 1;
     }
@@ -97,7 +105,7 @@ public final class Planner {
         int n = j.planStations, len = geo[0], every = geo[1];
         int[] xs = new int[n];
         for (int i = 0; i < n; i++)
-            xs[i] = i == 0 ? 107 : i == n - 1 ? BuilderJob.SECTION + len - 20 : i * every;
+            xs[i] = i == 0 ? BuilderJob.stationX(j.planCars) : i == n - 1 ? BuilderJob.SECTION + len - 20 : i * every;
         return xs;
     }
 

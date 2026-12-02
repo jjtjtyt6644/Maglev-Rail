@@ -31,6 +31,7 @@ public final class MaglevStart {
     /** a Start that hit a station still loading in: try again a few seconds later (a few times) */
     private static CommandSourceStack retrySrc;
     private static int retryAt = -1, retries;
+    private static final int MAX_RETRIES = 10;   // x 3 s
     static boolean notReady;
 
     static void tickRetry(net.minecraft.server.MinecraftServer s) {
@@ -47,7 +48,7 @@ public final class MaglevStart {
         int ok = 0;
         boolean first = retries == 0;
         for (int k = 0; k < BuilderJob.TRACKS; k++) ok += startTrack(src, j, k, true);
-        if (notReady && retries < 5) {   // stations bind to the track a moment after their chunk loads
+        if (notReady && retries < MAX_RETRIES) {   // stations bind to the track a moment after their chunk loads
             retries++;
             retrySrc = src;
             retryAt = src.getServer().getTickCount() + 60;
@@ -74,7 +75,7 @@ public final class MaglevStart {
         ServerLevel lvl = src.getServer().overworld();
         BlockPos p = west.pos();
         // the train's carriages must load in once so Create registers the conductors - keep the station loaded a bit
-        BuilderJob.keepLoadedAround(src.getServer(), lvl, west, 120, 140, 200);
+        BuilderJob.keepLoadedAround(src.getServer(), lvl, west, j.trainLen() + 10, j.trainLen() + 30, 200);
         lvl.getChunk(p);
         BlockEntity be = lvl.getBlockEntity(p);
         try {
@@ -89,12 +90,19 @@ public final class MaglevStart {
                 return 0;
             }
             Object station = virt(sbe, "getStation", gs).invoke(be);
-            if (station == null) { notReady = true; if (retries >= 5) src.sendFailure(Component.literal("Platform " + (track + 1) + ": the station isn't ready yet - wait a few seconds and try again.")); return 0; }
+            if (station == null) { notReady = true; if (retries >= MAX_RETRIES) src.sendFailure(Component.literal("Platform " + (track + 1) + ": the station isn't ready yet - wait a few seconds and try again.")); return 0; }
             MethodHandle presentTrain = virt(gs, "getPresentTrain", train);
             Object t = presentTrain.invoke(station);
             if (t == null) t = refreshRunningTrains(src, station, train, gs, lvl, j, track);
             if (t == REFRESHED) return applySchedule ? 1 : 0;
             if (t == null) {
+                // the cars are held together by super glue ENTITIES, which load a moment after the blocks:
+                // assembling before they're in gives "no controls" - wait (Start retries by itself)
+                int su = j.su(west);
+                boolean[] ready = {true};
+                j.frame().chunks(su - j.trainLen() - 4, su + 4, BuilderJob.DZ * track, BuilderJob.DZ * track + 9,
+                        (cx, cz) -> { if (!lvl.areEntitiesLoaded(net.minecraft.world.level.ChunkPos.asLong(cx, cz))) ready[0] = false; });
+                if (!ready[0]) { notReady = true; if (retries >= MAX_RETRIES) src.sendFailure(Component.literal("Platform " + (track + 1) + ": the train didn't load in time - try Start again.")); return 0; }
                 virt(sbe, "enterAssemblyMode", boolean.class, ServerPlayer.class).invoke(be, (ServerPlayer) null);
                 Entity e = src.getEntity();
                 virt(sbe, "assemble", void.class, UUID.class).invoke(be, e != null ? e.getUUID() : new UUID(0, 0));
@@ -172,6 +180,12 @@ public final class MaglevStart {
                 String line = String.format("conductors front=%s back=%s | autopilot %s entry %d%s | at %s | going to %s | speed %.1f b/s",
                         fwd, bwd, state, entry, paused ? " (PAUSED)" : "", cur == null ? "-" : name.invoke(cur),
                         dest == null ? "-" : name.invoke(dest), speed * 20);
+                Class<?> tsCls = Class.forName(P + "content.trains.entity.TrainStatus");
+                Object ts = pub.findGetter(train, "status", tsCls).invoke(t);
+                line += String.format(" | doubleEnded=%s derailed=%s navFail=%s noDriver=%s track=%s",
+                        pub.findGetter(train, "doubleEnded", boolean.class).invoke(t), pub.findGetter(train, "derailed", boolean.class).invoke(t),
+                        pub.findGetter(tsCls, "navigation", boolean.class).invoke(ts), pub.findGetter(tsCls, "conductor", boolean.class).invoke(ts),
+                        pub.findGetter(tsCls, "track", boolean.class).invoke(ts));
                 src.sendSystemMessage(Component.literal(line).withStyle(ChatFormatting.AQUA));
             }
             return 1;
@@ -461,12 +475,15 @@ public final class MaglevStart {
                 }
                 boolean fwd = (boolean) virt(train, "hasForwardConductor", boolean.class).invoke(t);
                 boolean bwd = (boolean) virt(train, "hasBackwardConductor", boolean.class).invoke(t);
-                if (!fwd && !bwd) {
+                if (!fwd || !bwd) {   // our trains have a conductor in each end cab - both must count, or they can't turn back
                     java.util.List<?> cars = (java.util.List<?>) pub.findGetter(train, "carriages", java.util.List.class).invoke(t);
                     if (cars.isEmpty()) continue;
                     Object both = pub.findStatic(couple, "create", MethodType.methodType(couple, Object.class, Object.class)).invoke((Object) true, (Object) true);
-                    pub.findSetter(carriageCls, "presentConductors", couple).invoke(cars.get(0), both);
-                    LOG.info("[Maglev] watchdog: platform {} train reported 'driver missing' - conductors restored", k + 1);
+                    // both end cars: a car whose entity is loaded gets re-checked by Create, the other keeps this
+                    MethodHandle set = pub.findSetter(carriageCls, "presentConductors", couple);
+                    set.invoke(cars.get(0), both);
+                    set.invoke(cars.get(cars.size() - 1), both);
+                    LOG.info("[Maglev] watchdog: platform {} train was missing its {} driver - restored", k + 1, !fwd && !bwd ? "front and rear" : !fwd ? "front" : "rear");
                 }
             }
         } catch (Throwable ex) {

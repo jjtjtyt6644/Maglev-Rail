@@ -42,11 +42,11 @@ public final class MaglevCommands {
                                 })))
                 .then(Commands.literal("toggle").requires(OP)
                         .then(Commands.argument("option", com.mojang.brigadier.arguments.StringArgumentType.word())
-                                .suggests((c, b) -> net.minecraft.commands.SharedSuggestionProvider.suggest(java.util.List.of("sounds", "autoseat", "screens"), b))
+                                .suggests((c, b) -> net.minecraft.commands.SharedSuggestionProvider.suggest(java.util.List.of("sounds", "autoseat", "screens", "protect"), b))
                                 .executes(c -> {
                                     String o = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "option").toLowerCase();
-                                    var val = switch (o) { case "sounds" -> MaglevConfig.SOUNDS; case "autoseat" -> MaglevConfig.AUTOSEAT; case "screens" -> MaglevConfig.SCREENS; default -> null; };
-                                    if (val == null) { c.getSource().sendFailure(Component.literal("Options: sounds, autoseat, screens")); return 0; }
+                                    var val = switch (o) { case "sounds" -> MaglevConfig.SOUNDS; case "autoseat" -> MaglevConfig.AUTOSEAT; case "screens" -> MaglevConfig.SCREENS; case "protect" -> MaglevConfig.PROTECT; default -> null; };
+                                    if (val == null) { c.getSource().sendFailure(Component.literal("Options: sounds, autoseat, screens, protect")); return 0; }
                                     val.set(!val.get()); MaglevConfig.SPEC.save();
                                     boolean now = val.get();
                                     c.getSource().sendSuccess(() -> Component.literal(o + " " + (now ? "ON" : "OFF")).withStyle(ChatFormatting.AQUA), true);
@@ -96,6 +96,10 @@ public final class MaglevCommands {
                 .then(Planner.command().requires(OP))
                 .then(Commands.literal("status").executes(c -> MaglevStart.status(c.getSource())))
                 .then(Commands.literal("phone").executes(c -> MaglevData.phone(c.getSource())))
+                .then(Commands.literal("alert")
+                        .then(Commands.argument("station", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                                .executes(c -> Announcer.setAlert(c.getSource(), com.mojang.brigadier.arguments.StringArgumentType.getString(c, "station"))))
+                        .executes(c -> Announcer.setAlert(c.getSource(), "off")))
                 .then(Commands.literal("return").requires(OP).executes(c -> MaglevStart.returnAll(c.getSource())))
                 .then(Commands.literal("halt").requires(OP).executes(c -> MaglevStart.halt(c.getSource(), true)))
                 .then(Commands.literal("resume").requires(OP).executes(c -> MaglevStart.halt(c.getSource(), false)))
@@ -170,7 +174,7 @@ public final class MaglevCommands {
     private static int help(CommandContext<CommandSourceStack> c) {
         c.getSource().sendSystemMessage(Component.literal(
                 "Maglev commands:\n"
-              + " /maglev build - build a station + 4-car maglev here, then lay 8 km of guideway east\n"
+              + " /maglev build - build a station + trains here, then lay the planned line\n"
               + " /maglev more  - extend the line another 4 km\n"
               + " /maglev stop  - stop the guideway builder\n"
               + " /maglev check - (stand by the track) find and repair gaps along the whole line\n"

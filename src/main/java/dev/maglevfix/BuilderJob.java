@@ -22,9 +22,20 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  */
 public final class BuilderJob extends SavedData {
     public static final int SECTION = 256;   // the start station section built by place.mcfunction (gen_maglev.py SECTION)
-    private static final int STATION_X = 107, STATION_DY = 1, STATION_DZ = 2;
-    static final int STATION_X_OFFSET = STATION_X, TRAIN_LEN = 121;   // start station block, relative to /maglev build spot
-    private static final int STOP_HALF = 128;                                    // 256-block platform at every stop
+    private static final int STATION_DY = 1, STATION_DZ = 2;
+    /** car pieces (gen_maglev.py car_rear / car_mid / car_front): lengths, and the front bogey inside the front car */
+    static final int REAR_LEN = 34, MID_LEN = 27, FRONT_LEN = 33, FRONT_BOGEY = 18;
+    static final int MIN_CARS = 2, MAX_CARS = 8;
+    /** cars of the line that is built (cars) and of the next one (planCars) */
+    int cars = 4, planCars = 4;
+    static int trainLen(int cars) { return REAR_LEN + MID_LEN * (cars - 2) + FRONT_LEN; }
+    /** start station block (1 block ahead of the front bogey), relative to the build spot */
+    static int stationX(int cars) { return REAR_LEN + MID_LEN * (cars - 2) + FRONT_BOGEY + 1; }
+    /** half the platform at a mid-line stop: a whole train fits either side of the marker */
+    static int stopHalf(int cars) { return Math.max(128, (trainLen(cars) + 12 + SEG - 1) / SEG * SEG); }
+    int trainLen() { return trainLen(cars); }
+    int stationX() { return stationX(cars); }
+    private int terminal() { return Math.max(TERMINAL, (trainLen() + 40 + SEG - 1) / SEG * SEG); }
     private static final String[] NAMES = {"Azure Junction", "Scarlet Pass", "Lodestone", "Flux Valley", "Neodymium Heights",
             "Galena Park", "Tesla Point", "Ferrous Falls", "Polarity Bay", "Magnetar", "Coil Harbour", "Levitas"};
     public static final int TOTAL = 8192;
@@ -147,6 +158,7 @@ public final class BuilderJob extends SavedData {
     void fixPlan() {
         planStations = Math.max(2, Math.min(12, planStations));
         planKm = Math.max(1, Math.min(64, planKm));
+        planCars = Math.max(MIN_CARS, Math.min(MAX_CARS, planCars));
         while (planNames.size() < planStations) planNames.add(planNames.size() - 1, defaultName(planNames.size() - 1, planStations));
         while (planNames.size() > planStations) planNames.remove(planNames.size() - 2);
     }
@@ -156,7 +168,7 @@ public final class BuilderJob extends SavedData {
         int len = Math.max(SEG * 16, (planKm * 1000 - SECTION) / SEG * SEG);
         int gaps = planStations - 1;
         int every = gaps <= 1 ? len + SEG : Math.max(SEG, Math.round((len + SECTION) / (float) gaps / SEG) * SEG);
-        if (gaps > 1 && every < STOP_HALF * 2 + 256) return null;   // stations would overlap
+        if (gaps > 1 && every < stopHalf(planCars) * 2 + 256) return null;   // stations would overlap
         return new int[]{len, every};
     }
 
@@ -186,6 +198,15 @@ public final class BuilderJob extends SavedData {
             lvl.getChunk(cx, cz);   // load it NOW - assembling reads the train's blocks this very tick
             j.tempForced.merge(net.minecraft.world.level.ChunkPos.asLong(cx, cz), s.getTickCount() + ticks, Math::max);
         });
+    }
+    /** Is this block part of the line (guideway, piers, stations)? Explosions leave those alone. */
+    public static boolean protects(ServerLevel lvl, BlockPos p) {
+        BuilderJob j = get(lvl.getServer());
+        if (!j.hasLine || j.clearing || !lvl.dimension().location().toString().equals(j.dim)) return false;
+        if (p.getY() < j.oy - 64 || p.getY() > j.oy + 20) return false;
+        Frame f = j.frame();
+        double u = f.u(p.getX() + 0.5, p.getZ() + 0.5), v = f.v(p.getX() + 0.5, p.getZ() + 0.5);
+        return u >= -8 && u <= j.x + SEG + 8 && v >= -2 && v <= Z_SPAN + 2;
     }
     public static void markScheduleDirty(MinecraftServer s) { get(s).scheduleDirty = true; }
 
@@ -289,13 +310,14 @@ public final class BuilderJob extends SavedData {
         j.left = 0; j.built = 0; j.hasLine = true; j.nextName = 0;
         j.skips.clear(); j.clearing = false; j.autopilot = false;   // a new line starts with the default stop patterns
         j.fixPlan();
+        j.cars = j.planCars;
         int[] geo = j.planGeometry();
         if (geo == null) geo = new int[]{TOTAL, 2048};
         j.total = geo[0]; j.stopEvery = geo[1];
         j.endName = j.planNames.get(j.planNames.size() - 1);
         j.phase = 1; j.prepTicks = 0;
         j.stations.clear();
-        j.addStop(j.planNames.get(0), STATION_X, STATION_DY, STATION_DZ);
+        j.addStop(j.planNames.get(0), j.stationX(), STATION_DY, STATION_DZ);
         j.setDirty();
         broadcast(src.getServer(), "Loading the terrain for the station... (a few seconds)", ChatFormatting.GRAY);
     }
@@ -406,9 +428,10 @@ public final class BuilderJob extends SavedData {
         if (!all[0] && prepTicks < 600) return;                 // give background loading up to 30 s
         f.chunks(-4, SECTION + 2, -1, Z_SPAN, (cx, cz) -> lvl.getChunk(cx, cz));   // anything still missing: load it now
         Placer.run(s, lvl, f, "place", 0, 0, 0);
+        placeTrains(s, lvl, f);
         String base = MaglevConfig.COLOUR.get();
         for (int k = 0; k < TRACKS; k++)   // the express gets its own colour so you can tell it apart
-            paint(s, lvl, f, k == 1 ? (base.equals("scarlet") ? "emerald" : "scarlet") : base, DZ * k);
+            paint(s, lvl, f, k == 1 ? (base.equals("scarlet") ? "emerald" : "scarlet") : base, DZ * k, trainLen());
         f.chunks(-4, SECTION - SEG - 1, -1, Z_SPAN, (cx, cz) -> lvl.setChunkForced(cx, cz, false));   // keep only the far end forced
         sweepU(s, lvl, -4, SECTION);
         sweepStartIn = 3;
@@ -420,8 +443,21 @@ public final class BuilderJob extends SavedData {
                 .withStyle(ChatFormatting.GRAY).append(MaglevMenu.button("[Menu]", "/maglev", "Open the Maglev menu")), false);
     }
 
-    /** Colour schemes: swap the livery blocks of the freshly built train (glue box: x0..121, y1..4, z4..8). */
-    private static void paint(MinecraftServer s, ServerLevel lvl, Frame f, String scheme, int dz) {
+    /** One train per track: rear car + (cars-2) middle cars + front car, glued per car, and the start station ahead of it. */
+    private void placeTrains(MinecraftServer s, ServerLevel lvl, Frame f) {
+        int len = trainLen(), sx = stationX();
+        for (int k = 0; k < TRACKS; k++) {
+            int dv = DZ * k;
+            Placer.runLines(s, lvl, f, java.util.List.of("execute positioned ~0 ~1 ~4 run kill @e[type=create:super_glue,dx=" + len + ",dy=4,dz=5]"), 0, 0, dv);
+            Placer.run(s, lvl, f, "car_rear", 0, 0, dv);
+            for (int i = 0; i < cars - 2; i++) Placer.run(s, lvl, f, "car_mid", REAR_LEN + MID_LEN * i, 0, dv);
+            Placer.run(s, lvl, f, "car_front", REAR_LEN + MID_LEN * (cars - 2), 0, dv);
+            Placer.runLines(s, lvl, f, java.util.List.of("setblock ~" + sx + " ~1 ~2 create:track_station{TargetTrack:[I;0,-1,4],TargetDirection:0b}"), 0, 0, dv);
+        }
+    }
+
+    /** Colour schemes: swap the livery blocks of the freshly built train (glue box: x0..len, y1..4, z4..8). */
+    private static void paint(MinecraftServer s, ServerLevel lvl, Frame f, String scheme, int dz, int len) {
         String[][] swap = switch (scheme) {
             case "scarlet" -> new String[][]{{"blue_concrete", "red_concrete"}, {"light_blue_stained_glass", "pink_stained_glass"}, {"create:light_blue_seat", "create:red_seat"}};
             case "emerald" -> new String[][]{{"blue_concrete", "green_concrete"}, {"light_blue_stained_glass", "lime_stained_glass"}, {"create:light_blue_seat", "create:green_seat"}};
@@ -431,7 +467,7 @@ public final class BuilderJob extends SavedData {
         };
         for (String[] sw : swap) {
             String from = sw[0].contains(":") ? sw[0] : "minecraft:" + sw[0], to = sw[1].contains(":") ? sw[1] : "minecraft:" + sw[1];
-            Placer.runLines(s, lvl, f, java.util.List.of("fill ~0 ~1 ~" + (4 + dz) + " ~" + (TRAIN_LEN - 1) + " ~4 ~" + (8 + dz) + " " + to + " replace " + from), 0, 0, 0);
+            Placer.runLines(s, lvl, f, java.util.List.of("fill ~0 ~1 ~" + (4 + dz) + " ~" + (len - 1) + " ~4 ~" + (8 + dz) + " " + to + " replace " + from), 0, 0, 0);
         }
     }
 
@@ -442,7 +478,8 @@ public final class BuilderJob extends SavedData {
         // stops are counted from the start station: k * stopEvery from x0 = the line's origin
         int off = SECTION;   // built=0 is at origin + SECTION
         int m = Math.round((b + off) / (float) stopEvery) * stopEvery - off;
-        return m > 0 && b >= m - STOP_HALF && b < m + STOP_HALF && left - (m - b) > stopEvery / 2;
+        int half = stopHalf(cars);
+        return m > 0 && b >= m - half && b < m + half && left - (m - b) > stopEvery / 2;
     }
 
     private ServerLevel level(MinecraftServer s) {
@@ -457,7 +494,7 @@ public final class BuilderJob extends SavedData {
         f.chunks(x, x + AHEAD, -1, Z_SPAN, (cx, cz) -> lvl.setChunkForced(cx, cz, true));
         // every chunk this piece touches must be fully loaded
         f.chunks(x - 1, x + SEG, -1, Z_SPAN, (cx, cz) -> lvl.getChunk(cx, cz));
-        Placer.run(s, lvl, f, left <= TERMINAL || inStopZone(built) ? "segment_terminal" : "segment", x, 0, 0);
+        Placer.run(s, lvl, f, left <= terminal() || inStopZone(built) || x < stationX() + trainLen() + 8 ? "segment_terminal" : "segment", x, 0, 0);
         if (built > 0 && (built + SECTION) % stopEvery == 0 && inStopZone(built)) {      // a stop: station right at this piece's start
             String name = nextName();
             java.util.List<String> st = new java.util.ArrayList<>();
@@ -542,6 +579,7 @@ public final class BuilderJob extends SavedData {
         tag.put("Skips", sk);
         tag.putInt("ClearX", clearX); tag.putInt("ClearEnd", clearEnd); tag.putBoolean("Clearing", clearing);
         tag.putInt("PlanKm", planKm); tag.putInt("PlanStations", planStations); tag.putInt("PlanDir", planDir);
+        tag.putInt("Cars", cars); tag.putInt("PlanCars", planCars);
         net.minecraft.nbt.ListTag pn = new net.minecraft.nbt.ListTag();
         for (String n : planNames) pn.add(net.minecraft.nbt.StringTag.valueOf(n));
         tag.put("PlanNames", pn);
@@ -580,6 +618,7 @@ public final class BuilderJob extends SavedData {
             j.planKm = tag.getInt("PlanKm"); j.planStations = tag.getInt("PlanStations"); j.planDir = tag.contains("PlanDir") ? tag.getInt("PlanDir") : -1;
             j.planNames.clear();
             for (net.minecraft.nbt.Tag t0 : tag.getList("PlanNames", net.minecraft.nbt.Tag.TAG_STRING)) j.planNames.add(t0.getAsString());
+            if (tag.contains("Cars")) { j.cars = tag.getInt("Cars"); j.planCars = tag.getInt("PlanCars"); }
             j.total = tag.getInt("Total"); j.stopEvery = tag.getInt("StopEvery"); j.endName = tag.getString("EndName");
             j.fixPlan();
         }

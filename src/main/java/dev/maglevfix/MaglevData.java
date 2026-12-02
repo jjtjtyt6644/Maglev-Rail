@@ -27,6 +27,7 @@ public final class MaglevData {
         JsonObject o;
         try { o = Announcer.journey(src.getServer(), p); } catch (Throwable t) { o = new JsonObject(); o.addProperty("where", "Journey planner unavailable"); }
         o.addProperty("mode", "phone");
+        try { o.add("stats", stats(src.getServer(), p)); } catch (Throwable ignored) {}
         if (p.connection.hasChannel(MenuPayload.TYPE)) {
             PacketDistributor.sendToPlayer(p, new MenuPayload(o.toString()));
             return 1;
@@ -80,6 +81,7 @@ public final class MaglevData {
         set.addProperty("sounds", MaglevConfig.SOUNDS.get());
         set.addProperty("autoseat", MaglevConfig.AUTOSEAT.get());
         set.addProperty("screens", MaglevConfig.SCREENS.get());
+        set.addProperty("protect", MaglevConfig.PROTECT.get());
         o.add("settings", set);
         JsonArray st = new JsonArray();
         int i = 1;
@@ -109,6 +111,7 @@ public final class MaglevData {
         j.fixPlan();
         plan.addProperty("km", j.planKm);
         plan.addProperty("stations", j.planStations);
+        plan.addProperty("cars", j.planCars);
         plan.addProperty("dir", j.planDir < 0 ? "facing" : Frame.NAMES[j.planDir]);
         JsonArray names = new JsonArray();
         for (String n : j.planNames) names.add(n);
