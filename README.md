@@ -26,8 +26,9 @@
 
 Stand somewhere, press **N**, click **Build here**. A few minutes later you have a working maglev network:
 
-- **Maglev Interchange** - the first station has **5 platforms**: 3 main-line tracks straight ahead (Local, Express, Local) plus a **branch curving left** and a **branch curving right**, each with its own stations and terminus. **5 trains** in all.
+- **Maglev Interchange** - the first station has **5 platforms**: 3 main-line tracks straight ahead (Local, Express, Local) plus branches curving **left and right**, each with its own stations and terminus. Pick **3 to 16 trains**: every extra train adds another branch, laid side by side with the main tracks.
 - **Floating bullet trains** of **2-8 cars**, styled after Japan's L0 Series: long nose, big windows, walk-through gangways, seats and doors that open at every stop.
+- **Fast building**: all trains appear at the interchange right away, several lines are laid at once, and the builder slows itself down whenever the server gets busy. The **Build** tab shows a checklist of what's being built now (main line, each branch, km and stations) with time left.
 - An **elevated guideway** with magnet coils, glowing guide strips and piers, laid piece by piece across any terrain (it survives restarts).
 - **Autopilot**: press **Start** and every train runs back and forth on its own, with a fixed stop time at each station. Up to 360 km/h.
 
@@ -50,7 +51,7 @@ Rename any station in the **Stations** tab; speed and stop time are in **Setting
 
 ## Plan a line
 
-Before building (or before a Rebuild) set: **length** (any), **stations** (any number - the line grows to fit), **train cars**, **direction** (east/south/west/north or the way you face), **curves** (left/right bends between stations) and **branches** (on = 5 trains, off = 3). Name every station, then **Preview route** draws the whole line as glowing particles and checks the terrain.
+Before building (or before a Rebuild) set: **length** (any), **stations** (any number - the line grows to fit), **train cars**, **direction** (east/south/west/north or the way you face), **curves** (left/right bends between stations) and **trains** (3-16: 3 main-line trains plus one branch per extra train). Name every station, then **Preview route** draws the whole line as glowing particles and checks the terrain.
 
 ## For passengers
 
@@ -84,7 +85,7 @@ Operators only (permission level 2), except `/maglev`, `/maglev phone` and `/mag
 | `/maglev remove confirm` | Delete the line |
 | `/maglev check` | Repair the line (stand next to the track) |
 | `/maglev rename <n> <name>` | Rename station number *n* |
-| `/maglev plan km\|stations\|cars\|dir\|curves\|branches\|name\|preview` | Plan the next line |
+| `/maglev plan km\|stations\|cars\|dir\|curves\|branches\|trains\|name\|preview` | Plan the next line |
 | `/maglev schedule <platform> <station> stop\|skip` | Make a train stop at / skip a station |
 | `/maglev speed\|manualspeed\|accel\|wait` | Settings |
 | `/maglev phone` / `alert <station>` | Journey planner / stop alert (everyone) |

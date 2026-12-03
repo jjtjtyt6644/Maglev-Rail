@@ -69,7 +69,7 @@ final class Corner {
                     }
                     continue;
                 }
-                if (ve >= 1 && ve <= r.span() - 1) for (int y = 0; y <= 7; y++) set(lvl, base.above(y), air);   // headroom
+                if (ve >= 1 && ve <= 9 + BuilderJob.DZ * (r.tracks - 1)) for (int y = 0; y <= 7; y++) set(lvl, base.above(y), air);   // headroom (up to the walls - branches sit flush next door)
                 if (ve >= 3 && ve <= 9 + BuilderJob.DZ * (r.tracks - 1)) set(lvl, base.below(), deck);
                 for (int k = 0; k < r.tracks; k++) {
                     int dz = BuilderJob.DZ * k;

@@ -86,9 +86,17 @@ public final class Planner {
                     j.setDirty();
                     return report(c.getSource());
                 })))
+                .then(Commands.literal("trains").then(Commands.argument("count", IntegerArgumentType.integer(3, BuilderJob.MAX_TRAINS)).executes(c -> {
+                    BuilderJob j = BuilderJob.of(c.getSource().getServer());
+                    j.planTrains = IntegerArgumentType.getInteger(c, "count");
+                    j.planBranches = j.planTrains > 3;
+                    j.setDirty();
+                    return report(c.getSource());
+                })))
                 .then(Commands.literal("branches").then(Commands.argument("on", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(c -> {
                     BuilderJob j = BuilderJob.of(c.getSource().getServer());
                     j.planBranches = com.mojang.brigadier.arguments.BoolArgumentType.getBool(c, "on");
+                    j.planTrains = j.planBranches ? Math.max(5, j.planTrains) : 3;
                     j.setDirty();
                     return report(c.getSource());
                 })))
@@ -109,7 +117,7 @@ public final class Planner {
         if (err != null) { src.sendFailure(Component.literal(err)); return 0; }
         String way = j.planDir < 0 ? "the way you face" : Frame.NAMES[j.planDir];
         src.sendSuccess(() -> Component.literal("Plan: " + j.planKm + " km " + way + (j.planCurves ? " curving left/right" : " dead straight") + ", " + j.planCars + "-car trains, "
-                + (j.planBranches ? "5 platforms (3 main + left and right branch), " : "3 platforms, ") + j.planStations + " stations: " + String.join(" → ", j.planNames))
+                + j.planTrains + " trains (3 main" + (j.planTrains > 3 ? " + " + (j.planTrains - 3) + " branch" + (j.planTrains > 4 ? "es" : "") : "") + "), " + j.planStations + " stations: " + String.join(" → ", j.planNames))
                 .withStyle(ChatFormatting.AQUA), false);
         return 1;
     }

@@ -1,34 +1,34 @@
 # branch (platform 4) start section: guideway + platform; the mod adds the train and station
-fill ~-2 ~0 ~1 ~61 ~7 ~11 air
-fill ~62 ~0 ~1 ~125 ~7 ~11 air
-fill ~126 ~0 ~1 ~189 ~7 ~11 air
-fill ~190 ~0 ~1 ~253 ~7 ~11 air
-fill ~254 ~0 ~1 ~255 ~7 ~11 air
-fill ~-2 ~8 ~1 ~61 ~23 ~11 minecraft:sandstone replace minecraft:sand
-fill ~62 ~8 ~1 ~125 ~23 ~11 minecraft:sandstone replace minecraft:sand
-fill ~126 ~8 ~1 ~189 ~23 ~11 minecraft:sandstone replace minecraft:sand
-fill ~190 ~8 ~1 ~253 ~23 ~11 minecraft:sandstone replace minecraft:sand
-fill ~254 ~8 ~1 ~255 ~23 ~11 minecraft:sandstone replace minecraft:sand
-fill ~-2 ~8 ~1 ~61 ~23 ~11 minecraft:red_sandstone replace minecraft:red_sand
-fill ~62 ~8 ~1 ~125 ~23 ~11 minecraft:red_sandstone replace minecraft:red_sand
-fill ~126 ~8 ~1 ~189 ~23 ~11 minecraft:red_sandstone replace minecraft:red_sand
-fill ~190 ~8 ~1 ~253 ~23 ~11 minecraft:red_sandstone replace minecraft:red_sand
-fill ~254 ~8 ~1 ~255 ~23 ~11 minecraft:red_sandstone replace minecraft:red_sand
-fill ~-2 ~8 ~1 ~61 ~23 ~11 minecraft:stone replace minecraft:gravel
-fill ~62 ~8 ~1 ~125 ~23 ~11 minecraft:stone replace minecraft:gravel
-fill ~126 ~8 ~1 ~189 ~23 ~11 minecraft:stone replace minecraft:gravel
-fill ~190 ~8 ~1 ~253 ~23 ~11 minecraft:stone replace minecraft:gravel
-fill ~254 ~8 ~1 ~255 ~23 ~11 minecraft:stone replace minecraft:gravel
-fill ~-2 ~8 ~1 ~61 ~23 ~11 minecraft:sandstone replace minecraft:suspicious_sand
-fill ~62 ~8 ~1 ~125 ~23 ~11 minecraft:sandstone replace minecraft:suspicious_sand
-fill ~126 ~8 ~1 ~189 ~23 ~11 minecraft:sandstone replace minecraft:suspicious_sand
-fill ~190 ~8 ~1 ~253 ~23 ~11 minecraft:sandstone replace minecraft:suspicious_sand
-fill ~254 ~8 ~1 ~255 ~23 ~11 minecraft:sandstone replace minecraft:suspicious_sand
-fill ~-2 ~8 ~1 ~61 ~23 ~11 minecraft:stone replace minecraft:suspicious_gravel
-fill ~62 ~8 ~1 ~125 ~23 ~11 minecraft:stone replace minecraft:suspicious_gravel
-fill ~126 ~8 ~1 ~189 ~23 ~11 minecraft:stone replace minecraft:suspicious_gravel
-fill ~190 ~8 ~1 ~253 ~23 ~11 minecraft:stone replace minecraft:suspicious_gravel
-fill ~254 ~8 ~1 ~255 ~23 ~11 minecraft:stone replace minecraft:suspicious_gravel
+fill ~-2 ~0 ~1 ~61 ~7 ~9 air
+fill ~62 ~0 ~1 ~125 ~7 ~9 air
+fill ~126 ~0 ~1 ~189 ~7 ~9 air
+fill ~190 ~0 ~1 ~253 ~7 ~9 air
+fill ~254 ~0 ~1 ~255 ~7 ~9 air
+fill ~-2 ~8 ~1 ~61 ~23 ~9 minecraft:sandstone replace minecraft:sand
+fill ~62 ~8 ~1 ~125 ~23 ~9 minecraft:sandstone replace minecraft:sand
+fill ~126 ~8 ~1 ~189 ~23 ~9 minecraft:sandstone replace minecraft:sand
+fill ~190 ~8 ~1 ~253 ~23 ~9 minecraft:sandstone replace minecraft:sand
+fill ~254 ~8 ~1 ~255 ~23 ~9 minecraft:sandstone replace minecraft:sand
+fill ~-2 ~8 ~1 ~61 ~23 ~9 minecraft:red_sandstone replace minecraft:red_sand
+fill ~62 ~8 ~1 ~125 ~23 ~9 minecraft:red_sandstone replace minecraft:red_sand
+fill ~126 ~8 ~1 ~189 ~23 ~9 minecraft:red_sandstone replace minecraft:red_sand
+fill ~190 ~8 ~1 ~253 ~23 ~9 minecraft:red_sandstone replace minecraft:red_sand
+fill ~254 ~8 ~1 ~255 ~23 ~9 minecraft:red_sandstone replace minecraft:red_sand
+fill ~-2 ~8 ~1 ~61 ~23 ~9 minecraft:stone replace minecraft:gravel
+fill ~62 ~8 ~1 ~125 ~23 ~9 minecraft:stone replace minecraft:gravel
+fill ~126 ~8 ~1 ~189 ~23 ~9 minecraft:stone replace minecraft:gravel
+fill ~190 ~8 ~1 ~253 ~23 ~9 minecraft:stone replace minecraft:gravel
+fill ~254 ~8 ~1 ~255 ~23 ~9 minecraft:stone replace minecraft:gravel
+fill ~-2 ~8 ~1 ~61 ~23 ~9 minecraft:sandstone replace minecraft:suspicious_sand
+fill ~62 ~8 ~1 ~125 ~23 ~9 minecraft:sandstone replace minecraft:suspicious_sand
+fill ~126 ~8 ~1 ~189 ~23 ~9 minecraft:sandstone replace minecraft:suspicious_sand
+fill ~190 ~8 ~1 ~253 ~23 ~9 minecraft:sandstone replace minecraft:suspicious_sand
+fill ~254 ~8 ~1 ~255 ~23 ~9 minecraft:sandstone replace minecraft:suspicious_sand
+fill ~-2 ~8 ~1 ~61 ~23 ~9 minecraft:stone replace minecraft:suspicious_gravel
+fill ~62 ~8 ~1 ~125 ~23 ~9 minecraft:stone replace minecraft:suspicious_gravel
+fill ~126 ~8 ~1 ~189 ~23 ~9 minecraft:stone replace minecraft:suspicious_gravel
+fill ~190 ~8 ~1 ~253 ~23 ~9 minecraft:stone replace minecraft:suspicious_gravel
+fill ~254 ~8 ~1 ~255 ~23 ~9 minecraft:stone replace minecraft:suspicious_gravel
 fill ~-2 ~-1 ~3 ~61 ~-1 ~9 minecraft:light_gray_concrete
 fill ~62 ~-1 ~3 ~125 ~-1 ~9 minecraft:light_gray_concrete
 fill ~126 ~-1 ~3 ~189 ~-1 ~9 minecraft:light_gray_concrete

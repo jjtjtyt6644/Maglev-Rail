@@ -107,7 +107,7 @@ public final class MaglevCommands {
                         .executes(c -> { c.getSource().sendFailure(Component.literal("This deletes the line's trains and track. Type /maglev remove confirm")); return 0; })
                         .then(Commands.literal("confirm").executes(c -> MaglevStart.remove(c.getSource()))))
                 .then(Commands.literal("schedule").requires(OP)
-                        .then(Commands.argument("platform", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 5))
+                        .then(Commands.argument("platform", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, BuilderJob.MAX_TRAINS))
                                 .then(Commands.literal("reset").executes(c -> {
                                     BuilderJob.resetStops(c.getSource().getServer(), com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "platform") - 1);
                                     c.getSource().sendSuccess(() -> Component.literal("Stop pattern reset.").withStyle(ChatFormatting.AQUA), true);

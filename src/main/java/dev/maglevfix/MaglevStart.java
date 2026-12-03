@@ -34,6 +34,25 @@ public final class MaglevStart {
     private static final int MAX_RETRIES = 10;   // x 3 s
     static boolean notReady;
 
+    /** every station name on every Create track network, or null if Create can't be read */
+    static java.util.Set<String> knownStations() {
+        try {
+            MethodHandles.Lookup pub = MethodHandles.publicLookup();
+            Class<?> create = Class.forName(P + "Create"), mgr = Class.forName(P + "content.trains.GlobalRailwayManager");
+            Class<?> graphCls = Class.forName(P + "content.trains.graph.TrackGraph"), ept = Class.forName(P + "content.trains.graph.EdgePointType");
+            Class<?> gs = Class.forName(P + "content.trains.station.GlobalStation");
+            Object rail = pub.findStaticGetter(create, "RAILWAYS", mgr).invoke();
+            java.util.Map<?, ?> nets = (java.util.Map<?, ?>) pub.findGetter(mgr, "trackNetworks", java.util.Map.class).invoke(rail);
+            Object type = pub.findStaticGetter(ept, "STATION", ept).invoke();
+            MethodHandle points = virt(graphCls, "getPoints", java.util.Collection.class, ept), name = pub.findGetter(gs, "name", String.class);
+            java.util.Set<String> out = new java.util.HashSet<>();
+            for (Object g : nets.values()) for (Object st : (java.util.Collection<?>) points.invoke(g, type)) out.add((String) name.invoke(st));
+            return out;
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
     static void tickRetry(net.minecraft.server.MinecraftServer s) {
         if (retrySrc == null || s.getTickCount() < retryAt) return;
         CommandSourceStack src = retrySrc;
@@ -68,7 +87,7 @@ public final class MaglevStart {
         BuilderJob.setAutopilot(src.getServer(), true);
         int n = ok;
         src.sendSuccess(() -> Component.literal(n + " train" + (n == 1 ? "" : "s") + " running! Platform 1 local, platform 2 express"
-                + ", platform 3 local runs the opposite way" + (j.trackCount() > 3 ? ", platforms 4 and 5 run the left and right branches." : ".")).withStyle(ChatFormatting.GREEN), true);
+                + ", platform 3 local runs the opposite way" + (j.trackCount() > 5 ? ", platforms 4-" + j.trackCount() + " run the branches." : j.trackCount() > 3 ? ", platforms 4 and 5 run the left and right branches." : ".")).withStyle(ChatFormatting.GREEN), true);
         return 1;
     }
 
@@ -91,11 +110,12 @@ public final class MaglevStart {
             Class<?> scheduleCls = Class.forName(P + "content.trains.schedule.Schedule");
             Class<?> assemblyEx = Class.forName(P + "content.contraptions.AssemblyException");
             if (!sbe.isInstance(be)) {
+                com.mojang.logging.LogUtils.getLogger().info("[Maglev] start: platform {} no station block at {} ({})", track + 1, p, lvl.getBlockState(p));
                 src.sendFailure(Component.literal("Couldn't find the start station block at " + p.toShortString() + "."));
                 return 0;
             }
             Object station = virt(sbe, "getStation", gs).invoke(be);
-            if (station == null) { notReady = true; if (retries >= MAX_RETRIES) src.sendFailure(Component.literal("Platform " + (track + 1) + ": the station isn't ready yet - wait a few seconds and try again.")); return 0; }
+            if (station == null) { notReady = true; com.mojang.logging.LogUtils.getLogger().info("[Maglev] start: platform {} station not bound yet ({})", track + 1, p); if (retries >= MAX_RETRIES) src.sendFailure(Component.literal("Platform " + (track + 1) + ": the station isn't ready yet - wait a few seconds and try again.")); return 0; }
             MethodHandle presentTrain = virt(gs, "getPresentTrain", train);
             Object t = presentTrain.invoke(station);
             if (t == null) t = refreshRunningTrains(src, station, train, gs, lvl, j, track);
@@ -107,7 +127,7 @@ public final class MaglevStart {
                 boolean[] ready = {true};
                 j.route.chunks(su - j.trainLen() - 4, su + 4, BuilderJob.DZ * track, BuilderJob.DZ * track + 9,
                         (cx, cz) -> { if (!lvl.areEntitiesLoaded(net.minecraft.world.level.ChunkPos.asLong(cx, cz))) ready[0] = false; });
-                if (!ready[0]) { notReady = true; if (retries >= MAX_RETRIES) src.sendFailure(Component.literal("Platform " + (track + 1) + ": the train didn't load in time - try Start again.")); return 0; }
+                if (!ready[0]) { notReady = true; com.mojang.logging.LogUtils.getLogger().info("[Maglev] start: platform {} carriages not loaded yet", track + 1); if (retries >= MAX_RETRIES) src.sendFailure(Component.literal("Platform " + (track + 1) + ": the train didn't load in time - try Start again.")); return 0; }
                 virt(sbe, "enterAssemblyMode", boolean.class, ServerPlayer.class).invoke(be, (ServerPlayer) null);
                 Entity e = src.getEntity();
                 virt(sbe, "assemble", void.class, UUID.class).invoke(be, e != null ? e.getUUID() : new UUID(0, 0));
@@ -115,6 +135,7 @@ public final class MaglevStart {
                 if (err != null) {
                     Component msg = (Component) MethodHandles.publicLookup().findGetter(assemblyEx, "component", Component.class).invoke(err);
                     src.sendFailure(Component.literal("Platform " + (track + 1) + " assembly failed: ").append(msg));
+                    com.mojang.logging.LogUtils.getLogger().info("[Maglev] start: platform {} assembly failed: {}", track + 1, msg.getString());
                     return 0;
                 }
                 t = presentTrain.invoke(station);

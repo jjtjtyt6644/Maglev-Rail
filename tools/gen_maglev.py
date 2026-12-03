@@ -165,7 +165,7 @@ DOORS = [d for c in CARS for d in (c[2] + 2, c[3] - 2)]
 GRAVITY = [("minecraft:sand", "minecraft:sandstone"), ("minecraft:red_sand", "minecraft:red_sandstone"),
            ("minecraft:gravel", "minecraft:stone"), ("minecraft:suspicious_sand", "minecraft:sandstone"),
            ("minecraft:suspicious_gravel", "minecraft:stone")]
-CLEAR_SIDE = 2           # extra blocks cleared beside the outer guideway walls
+CLEAR_SIDE = 0           # nothing cleared beside the outer walls: branch tracks sit flush against the main line
 CLEAR_UP = 7             # headroom: train is 4 tall (y1..y4), clear up to y7
 TRACKS = 3               # platform 1 = local, 2 = express, 3 = local (staggered)
 DZ = 9                   # track spacing (each track: platform 2 + wall + train 5 + wall)
@@ -322,8 +322,9 @@ for k in range(TRACKS):
 fin.append(f"setblock ~-24 ~2 ~{ZP2} minecraft:oak_sign[rotation=4]{{front_text:{{messages:['\"\"','\"MAGLEV EAST\"','\"\"','\"\"']}}}}")
 write("finish", fin)
 # ---- branch lines: ONE track each, beside the main line (platform 4 curves left, platform 5 curves right) ----
-TRACKS, ZMAX, KIND = 1, ZW2 + CLEAR_SIDE, ["BRANCH"]
-for num in (4, 5):
+TRACKS, ZMAX, KIND = 1, ZW2, ["BRANCH"]
+MAX_PLATFORMS = 16       # 3 main + up to 13 branches
+for num in range(4, MAX_PLATFORMS + 1):
     PLAT_BASE = num - 1
     bp = [f"# branch (platform {num}) start section: guideway + platform; the mod adds the train and station"]
     guideway(-2, SECTION - 1, bp, clear_z0=ZP1)
@@ -347,6 +348,9 @@ _F = chunked(bc.append)
 _F(0, -2, ZP1 - 1, SEG - 1, CLEAR_UP + 3, ZMAX + 1, "air")
 _F(0, -30, ZC, SEG - 1, -3, ZC, "air", "replace minecraft:light_gray_concrete")
 write("br_clear", bc)
+bb = ["# branch footbridge piece: continues the interchange footbridge over one branch track, stairs down to its platform"]
+bridge(0, bb)
+write("br_bridge", [l for l in bb if BOARD not in l])
 write("br_finish", ["# branch end (1 block past the track)", f"fill ~ ~0 ~{ZC - 1} ~ ~2 ~{ZC + 1} minecraft:yellow_concrete",
                     f"setblock ~ ~3 ~{ZC} minecraft:redstone_lamp[lit=true]",
                     f"setblock ~-20 ~1 ~{ZP2} create:track_station{{TargetTrack:[I;0,-1,{ZC - ZP2}],TargetDirection:0b}}"])

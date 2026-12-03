@@ -71,6 +71,7 @@ public final class MaglevData {
         line.addProperty("built", j.built() + (j.hasLine() ? BuilderJob.SECTION : 0));
         line.addProperty("left", j.left());
         line.addProperty("preparing", j.isPreparing());
+        line.add("progress", j.progress());
         o.add("line", line);
         JsonObject set = new JsonObject();
         set.addProperty("top", MaglevConfig.TOP_SPEED.get());
@@ -104,6 +105,54 @@ public final class MaglevData {
             st.add(e);
         }
         o.add("stations", st);
+        // every stop on every line (Stations tab): main line, then the branches
+        JsonArray all = new JsonArray();
+        int stopNo = 1;
+        for (BuilderJob.Station s0 : j.allStops()) {
+            JsonObject e = new JsonObject();
+            e.addProperty("i", stopNo++);
+            e.addProperty("name", s0.name);
+            e.addProperty("line", BuilderJob.lineName(s0.track));
+            e.addProperty("platform", s0.track + 1);
+            e.addProperty("x", s0.x); e.addProperty("y", s0.y); e.addProperty("z", s0.z);
+            e.addProperty("named", s0.named);
+            String eta = "-";
+            try {
+                Announcer.Next nx = Announcer.nextTrain(s, s0.track, s0.name);
+                if (nx != null) eta = nx.present() ? "train here" : "next " + (int) Math.round(nx.eta()) / 60 + ":" + String.format("%02d", (int) Math.round(nx.eta()) % 60);
+            } catch (Throwable ignored) { }
+            e.addProperty("eta", eta);
+            all.add(e);
+        }
+        o.add("allStops", all);
+        // the branches for the map: their stops (blocks along the branch) and trains
+        JsonArray brs = new JsonArray();
+        for (BuilderJob.Branch b : j.branches) {
+            if (b.route == null) continue;
+            JsonObject bo = new JsonObject();
+            bo.addProperty("name", BuilderJob.lineName(b.track()) + "  ·  platform " + b.num);
+            bo.addProperty("platform", b.num);
+            bo.addProperty("len", Math.max(b.x, BuilderJob.SECTION + b.total));
+            bo.addProperty("built", b.phase >= 2 ? b.x : 0);
+            JsonArray bst = new JsonArray();
+            for (BuilderJob.Station s0 : j.mains(b.track())) {
+                JsonObject e = new JsonObject();
+                e.addProperty("name", s0.name); e.addProperty("u", j.su(s0));
+                bst.add(e);
+            }
+            bo.add("stations", bst);
+            JsonArray bt = new JsonArray();
+            try {
+                for (double[] t : Announcer.trainPositions(s)) if ((int) t[3] == b.track()) {
+                    JsonObject e = new JsonObject();
+                    e.addProperty("x", t[0]); e.addProperty("dir", t[1]); e.addProperty("v", t[2]);
+                    bt.add(e);
+                }
+            } catch (Throwable ignored) { }
+            bo.add("trains", bt);
+            brs.add(bo);
+        }
+        o.add("branches", brs);
         JsonArray trains = new JsonArray();
         for (String l : MaglevStart.statusLines(s)) trains.add(l);
         o.add("trains", trains);
@@ -116,6 +165,7 @@ public final class MaglevData {
         plan.addProperty("cars", j.planCars);
         plan.addProperty("curves", j.planCurves);
         plan.addProperty("branches", j.planBranches);
+        plan.addProperty("trains", j.planTrains);
         plan.addProperty("lineCars", j.cars);
         plan.addProperty("maxCars", j.maxCarsAllowed());
         plan.addProperty("finished", j.isFinished());

@@ -1,10 +1,10 @@
 # 32-block piece with terminal platform
-fill ~0 ~0 ~1 ~31 ~7 ~29 air
-fill ~0 ~8 ~1 ~31 ~23 ~29 minecraft:sandstone replace minecraft:sand
-fill ~0 ~8 ~1 ~31 ~23 ~29 minecraft:red_sandstone replace minecraft:red_sand
-fill ~0 ~8 ~1 ~31 ~23 ~29 minecraft:stone replace minecraft:gravel
-fill ~0 ~8 ~1 ~31 ~23 ~29 minecraft:sandstone replace minecraft:suspicious_sand
-fill ~0 ~8 ~1 ~31 ~23 ~29 minecraft:stone replace minecraft:suspicious_gravel
+fill ~0 ~0 ~1 ~31 ~7 ~27 air
+fill ~0 ~8 ~1 ~31 ~23 ~27 minecraft:sandstone replace minecraft:sand
+fill ~0 ~8 ~1 ~31 ~23 ~27 minecraft:red_sandstone replace minecraft:red_sand
+fill ~0 ~8 ~1 ~31 ~23 ~27 minecraft:stone replace minecraft:gravel
+fill ~0 ~8 ~1 ~31 ~23 ~27 minecraft:sandstone replace minecraft:suspicious_sand
+fill ~0 ~8 ~1 ~31 ~23 ~27 minecraft:stone replace minecraft:suspicious_gravel
 fill ~0 ~-1 ~3 ~31 ~-1 ~27 minecraft:light_gray_concrete
 fill ~0 ~-2 ~4 ~31 ~-2 ~8 minecraft:gray_concrete keep
 fill ~0 ~-3 ~6 ~1 ~-30 ~6 minecraft:light_gray_concrete keep

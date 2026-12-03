@@ -6,11 +6,14 @@ Stand somewhere, press **N**, click **Build here**. A few minutes later you have
 
 ## Features
 
-### 🚉 Maglev Interchange - 5 trains
-The first station has **5 platforms**: 3 main-line tracks straight ahead (Local, Express, Local) plus a branch curving **left** and a branch curving **right**, each with its own stations and terminus.
+### 🚉 Maglev Interchange - 3 to 16 trains
+The first station has 3 main-line tracks straight ahead (Local, Express, Local) plus branches curving **left** and **right**, each with its own stations and terminus. Choose how many trains you want (3-16); every extra train adds a branch.
 
 ### 🚄 Floating bullet trains
 **2-8 cars**, styled after Japan's L0 Series: long nose, big windows, walk-through gangways, seats, and doors that open at every stop. Up to **360 km/h**.
+
+### ⚡ Fast building
+All trains appear at once, several lines are laid side by side at the same time, and the builder paces itself so the server never freezes. The Build tab shows a live checklist: what's being built now, km and stations per line, and time left.
 
 ### 🤖 Autopilot
 Press **Start** and every train runs back and forth by itself with a fixed stop time at each station. A watchdog keeps them running.
@@ -22,7 +25,7 @@ Press **Start** and every train runs back and forth by itself with a fixed stop 
 - **Repair**, **Rebuild** (delete + build again in one click), **Remove**
 
 ### 📐 Plan before you build
-Length, any number of stations, train cars, direction, **curves** (left/right bends) and **branches** on/off - then **preview** the route as glowing particles with a terrain check.
+Length, any number of stations, train cars, direction, **curves** (left/right bends) and **number of trains** - then **preview** the route as glowing particles with a terrain check.
 
 ### 📱 Maglev Phone
 Every player gets one: lock screen, home screen and apps - live **departures**, **plan a trip** (which platform, when it leaves, ride time), **live map**, **trains**, **compass to any station**, **stop alerts** that wake you before your stop, stats, weather and settings.

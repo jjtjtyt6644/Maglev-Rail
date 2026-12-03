@@ -1,10 +1,10 @@
 # branch: one 32-block piece of single-track guideway
-fill ~0 ~0 ~1 ~31 ~7 ~11 air
-fill ~0 ~8 ~1 ~31 ~23 ~11 minecraft:sandstone replace minecraft:sand
-fill ~0 ~8 ~1 ~31 ~23 ~11 minecraft:red_sandstone replace minecraft:red_sand
-fill ~0 ~8 ~1 ~31 ~23 ~11 minecraft:stone replace minecraft:gravel
-fill ~0 ~8 ~1 ~31 ~23 ~11 minecraft:sandstone replace minecraft:suspicious_sand
-fill ~0 ~8 ~1 ~31 ~23 ~11 minecraft:stone replace minecraft:suspicious_gravel
+fill ~0 ~0 ~1 ~31 ~7 ~9 air
+fill ~0 ~8 ~1 ~31 ~23 ~9 minecraft:sandstone replace minecraft:sand
+fill ~0 ~8 ~1 ~31 ~23 ~9 minecraft:red_sandstone replace minecraft:red_sand
+fill ~0 ~8 ~1 ~31 ~23 ~9 minecraft:stone replace minecraft:gravel
+fill ~0 ~8 ~1 ~31 ~23 ~9 minecraft:sandstone replace minecraft:suspicious_sand
+fill ~0 ~8 ~1 ~31 ~23 ~9 minecraft:stone replace minecraft:suspicious_gravel
 fill ~0 ~-1 ~3 ~31 ~-1 ~9 minecraft:light_gray_concrete
 fill ~0 ~-2 ~4 ~31 ~-2 ~8 minecraft:gray_concrete keep
 fill ~0 ~-3 ~6 ~1 ~-30 ~6 minecraft:light_gray_concrete keep
