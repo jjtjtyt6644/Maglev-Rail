@@ -68,4 +68,7 @@ public final class MaglevAccess {
         for (double[] o : order) sorted.add(rows.get((int) o[1]));
         return new BoardData.Result(near.name, sorted);
     }
+
+    /** the night break is on (23:00-06:00) */
+    public static boolean nightClosed(net.minecraft.server.MinecraftServer s) { return BuilderJob.of(s).nightParked; }
 }

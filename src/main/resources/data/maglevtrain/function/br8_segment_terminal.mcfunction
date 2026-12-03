@@ -45,6 +45,7 @@ setblock ~8 ~6 ~2 alexscaves:magnetic_light[facing=down]
 fill ~12 ~2 ~1 ~12 ~6 ~1 minecraft:quartz_pillar
 setblock ~12 ~4 ~2 minecraft:dark_oak_wall_sign[facing=south]{front_text:{has_glowing_text:1b,color:"light_blue",messages:['"PLATFORM"','"8"','"BRANCH"','""']}}
 setblock ~16 ~6 ~2 alexscaves:magnetic_light[facing=down]
+setblock ~16 ~6 ~1 maglevfix:departure_board[facing=east]
 fill ~20 ~2 ~1 ~20 ~6 ~1 minecraft:quartz_pillar
 setblock ~24 ~6 ~2 alexscaves:magnetic_light[facing=down]
 fill ~28 ~2 ~1 ~28 ~6 ~1 minecraft:quartz_pillar

@@ -14,6 +14,15 @@ public final class BoardData {
 
     public static Result compute(MinecraftServer s, BlockPos pos, boolean big) {
         if (s == null) return new Result("", List.of());
-        return MaglevAccess.board(s, pos, big);
+        Result r = MaglevAccess.board(s, pos, big);
+        // night break: once nothing is due any more, say the service is closed instead of an empty board
+        if (MaglevAccess.nightClosed(s) && r.rows().stream().noneMatch(BoardData::due))
+            return new Result(r.title(), List.of("!SERVICE CLOSED	Trains resume at 06:00"));
+        return r;
+    }
+
+    private static boolean due(String row) {
+        String[] c = row.split("	", -1);
+        return c.length >= 4 && !c[3].equals("-") && !c[3].equals("no service");
     }
 }

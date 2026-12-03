@@ -11,7 +11,7 @@ public final class MaglevConfig {
     public static final ModConfigSpec.DoubleValue MANUAL_SPEED;
     public static final ModConfigSpec.IntValue STATION_WAIT;
     public static final ModConfigSpec.ConfigValue<String> COLOUR;
-    public static final ModConfigSpec.BooleanValue SOUNDS, AUTOSEAT, SCREENS, GIVE_PHONE, PROTECT, LITE;
+    public static final ModConfigSpec.BooleanValue SOUNDS, AUTOSEAT, SCREENS, GIVE_PHONE, PROTECT, LITE, NIGHT;
     public static final ModConfigSpec.IntValue MAX_KM;
     public static final java.util.List<String> SCHEMES = java.util.List.of("classic", "scarlet", "emerald", "sunset", "midnight");
 
@@ -30,6 +30,7 @@ public final class MaglevConfig {
                 .defineInRange("stationWaitSeconds", 20, 3, 600);
         COLOUR = b.comment("Colour scheme for NEW trains: classic, scarlet, emerald, sunset, midnight")
                 .define("trainColour", "classic", o -> o instanceof String str && SCHEMES.contains(str));
+        NIGHT = b.comment("Night break like a real metro: at 23:00 every train returns to Maglev Interchange and parks, at 06:00 autopilot starts again").define("nightService", true);
         SOUNDS = b.comment("Maglev hum, door chimes and arrival/departure sounds").define("sounds", true);
         LITE = b.comment("Lite mode: screens, boards and the phone update less often (less CPU on big servers / slow PCs)").define("liteMode", false);
         PROTECT = b.comment("Explosions (creepers, TNT, ghasts, withers) and block-breaking mobs can't damage the maglev line").define("protectLine", true);

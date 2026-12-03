@@ -26,11 +26,13 @@
 
 Stand somewhere, press **N**, click **Build here**. A few minutes later you have a working maglev network:
 
-- **Maglev Interchange** - the first station has **5 platforms**: 3 main-line tracks straight ahead (Local, Express, Local) plus branches curving **left and right**, each with its own stations and terminus. Pick **3 to 16 trains**: every extra train adds another branch, laid side by side with the main tracks.
+- **Maglev Interchange** - the first station has **5 platforms**: 3 main-line tracks straight ahead (Local, Express, Local) plus branches curving **left and right**, each with its own stations and terminus. Pick **3 to 16 trains**: every extra train adds another branch, laid side by side with the main tracks (10+ trains need a strong PC/server).
 - **Floating bullet trains** of **2-8 cars**, styled after Japan's L0 Series: long nose, big windows, walk-through gangways, seats and doors that open at every stop.
 - **Fast building**: all trains appear at the interchange right away, several lines are laid at once, and the builder slows itself down whenever the server gets busy. The **Build** tab shows a checklist of what's being built now (main line, each branch, km and stations) with time left.
 - An **elevated guideway** with magnet coils, glowing guide strips and piers, laid piece by piece across any terrain (it survives restarts).
 - **Autopilot**: press **Start** and every train runs back and forth on its own, with a fixed stop time at each station. Up to 360 km/h.
+- **Night service like a real metro**: warnings 20, 15, 10 and 5 minutes before closing; at 23:00 every train finishes its trip and parks at Maglev Interchange; boards and platform screens show *Service closed*; warnings before opening and the trains run again at 06:00 (can be switched off in Settings).
+- **Driver's cab** behind its own door (stays shut at stations) with a cushioned driver's seat; roomier cars with ceiling lights, luggage racks and overhead screens.
 
 ## Edit your line after building
 
@@ -55,7 +57,7 @@ Before building (or before a Rebuild) set: **length** (any), **stations** (any n
 
 ## For passengers
 
-- 📱 **Maglev Phone** - every player gets one. Lock screen, home screen and apps: **Journeys** (live departures + plan a trip: which platform, when it leaves, ride time), **Live Map**, **Trains**, **Find** (compass to any station), **Alerts** (wakes you one stop before and at your stop), **Stats**, **Weather**, **Settings**. Notifications when your train is about to leave.
+- 📱 **Maglev Phone** - every player gets one. Lock screen, home screen and apps: **Service Status** (every line, service hours, night break countdown), **Journeys** (live departures + plan a trip: which platform, when it leaves, ride time), **Live Map**, **Trains**, **Find** (compass to any station), **Alerts** (wakes you one stop before and at your stop), **Stats**, **Weather**, **Settings**. Notifications when your train is about to leave.
 - 📋 **Departure boards** - a giant board on every footbridge and a small one on each platform.
 - 📺 **Train screen** - while riding: your train, next stop, arrival time and speed. **Platform screens** show when the next train arrives and a doors-closing countdown.
 - 🔊 Maglev hum, arrival chimes and door pings. 🏆 Ride stats and achievements.

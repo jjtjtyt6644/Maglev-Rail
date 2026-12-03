@@ -53,6 +53,13 @@ public class DepartureBoardRenderer implements BlockEntityRenderer<DepartureBoar
             text(buf, m, "DUE", x0 + w - 60, hy, 0xFF9FD3FF);
         }
         if (be.rows.isEmpty()) { text(buf, m, "No service", x0 + 4, y0 + 16, 0xFF8B92A1); return; }
+        if (be.rows.size() == 1 && be.rows.get(0).startsWith("!")) {   // a notice instead of departures (night break)
+            String[] c = be.rows.get(0).substring(1).split("	", -1);
+            text(buf, m, c[0], x0 + (w - font.width(c[0])) / 2f, y0 + 16, 0xFFFFB347);
+            if (c.length > 1 && big) text(buf, m, c[1], x0 + (w - font.width(c[1])) / 2f, y0 + 16 + rowH, 0xFFE6E8EE);
+            else if (c.length > 1) { /* small board: one line only */ }
+            return;
+        }
         for (int i = 0; i < Math.min(rows, be.rows.size()); i++) {
             String[] c = be.rows.get(i).split("\t", -1);
             if (c.length < 4) continue;

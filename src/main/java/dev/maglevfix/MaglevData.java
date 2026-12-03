@@ -29,6 +29,7 @@ public final class MaglevData {
         o.addProperty("mode", "phone");
         o.addProperty("lite", MaglevConfig.LITE.get());
         try { o.add("stats", stats(src.getServer(), p)); } catch (Throwable ignored) {}
+        try { o.add("service", BuilderJob.of(src.getServer()).serviceJson(src.getServer())); } catch (Throwable ignored) {}
         if (p.connection.hasChannel(MenuPayload.TYPE)) {
             PacketDistributor.sendToPlayer(p, new MenuPayload(o.toString()));
             return 1;
@@ -85,6 +86,7 @@ public final class MaglevData {
         set.addProperty("screens", MaglevConfig.SCREENS.get());
         set.addProperty("protect", MaglevConfig.PROTECT.get());
         set.addProperty("lite", MaglevConfig.LITE.get());
+        set.addProperty("night", MaglevConfig.NIGHT.get());
         o.add("settings", set);
         JsonArray st = new JsonArray();
         int i = 1;

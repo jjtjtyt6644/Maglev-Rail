@@ -216,12 +216,15 @@ public final class Announcer {
             float pitch = (float) Math.min(1.6, 0.5 + v / 120);
             p.playNotifySound(SoundEvents.BEACON_AMBIENT, SoundSource.AMBIENT, (float) Math.min(0.5, 0.15 + v / 400), pitch);
         }
-        if (departIn >= 0 && departIn <= 3) {
-            if (doorPing.getOrDefault(p.getUUID(), -1) != departIn && departIn == 3) {
-                p.playNotifySound(SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.MASTER, 0.7f, 1.4f);
-                p.playNotifySound(SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.MASTER, 0.7f, 1.06f);
-            }
-            doorPing.put(p.getUUID(), departIn);
+        // "doors closing" chime: once per stop, as soon as the countdown is at 5 s or less (this runs about once a
+        // second, so waiting for exactly one number could skip it and the train would leave without a warning)
+        if (departIn > 5 || departIn < 0) doorPing.put(p.getUUID(), -1);
+        else if (doorPing.getOrDefault(p.getUUID(), -1) != 1) {
+            doorPing.put(p.getUUID(), 1);
+            p.playNotifySound(SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.MASTER, 0.7f, 1.4f);
+            p.playNotifySound(SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.MASTER, 0.7f, 1.06f);
+            p.connection.send(new net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket(
+                    Component.literal("Doors closing - the train leaves in " + departIn + " s").withStyle(ChatFormatting.YELLOW)));
         }
     }
 
@@ -333,6 +336,11 @@ public final class Announcer {
         String kind = BuilderJob.KIND[Math.min(at.track, BuilderJob.KIND.length - 1)].toUpperCase();
         String head = "PLATFORM " + (at.track + 1) + " · " + kind + " · " + at.name.toUpperCase();
         boolean stopsHere = MaglevMenu.scheduleOrder(j, at.track).contains(at.createName());
+        if (next == null && j.nightParked) {   // night break
+            show(p, new ScreenPayload(head, "Service closed for the night", "Trains resume at 06:00", "", 2),
+                    Component.literal("▣ " + at.name + "  ·  closed - trains resume at 06:00").withStyle(ChatFormatting.GOLD));
+            return;
+        }
         if (next == null) {
             show(p, new ScreenPayload(head, stopsHere ? "No train running" : "Express doesn't stop here",
                             stopsHere ? "Open the Maglev menu (N) and press Start" : "Take a local train (platform 1 or 3)", "", 2),
@@ -340,6 +348,13 @@ public final class Announcer {
             return;
         }
         if (next.present()) {
+            int din = next.departIn();   // doors-closing chime for people on the platform too (once per stop)
+            if (din > 5 || din < 0) doorPing.put(p.getUUID(), -1);
+            else if (doorPing.getOrDefault(p.getUUID(), -1) != 1 && MaglevConfig.SOUNDS.get()) {
+                doorPing.put(p.getUUID(), 1);
+                p.playNotifySound(SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.MASTER, 0.7f, 1.4f);
+                p.playNotifySound(SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.MASTER, 0.7f, 1.06f);
+            }
             String sub = "Next stop " + next.towards() + "   ·   " + (next.departIn() >= 0 ? "doors close in " + next.departIn() + " s" : "boarding now");
             show(p, new ScreenPayload(head, "Train at platform", sub, "✔ Mind the gap - please board quickly", 4),
                     Component.literal("▣ " + at.name + "  ·  ").withStyle(ChatFormatting.AQUA)
@@ -419,7 +434,10 @@ public final class Announcer {
             Object here = currentStation.invoke(t);
             Object dest = destination.invoke(navigation.invoke(t));
             String st;
-            if (!auto) st = "Manual (no autopilot)";
+            boolean night = BuilderJob.of(s).nightParked;
+            if (night && dest != null && here == null) st = "Last trip - to " + disp(name.invoke(dest)) + ", then parks for the night";
+            else if (night) st = "Night break - parked at " + (here != null ? disp(name.invoke(here)) : "Maglev Interchange") + " until 06:00";
+            else if (!auto) st = "Manual (no autopilot)";
             else if (isPaused) st = "Paused - someone is driving";
             else if (here != null) { int left = departsIn(t); st = "At " + disp(name.invoke(here)) + (left >= 0 ? " - leaves in " + left + " s" : ""); }
             else if (dest != null) st = "To " + disp(name.invoke(dest)) + " - " + km((double) distance.invoke(navigation.invoke(t))) + " to go";
@@ -427,7 +445,7 @@ public final class Announcer {
             o.addProperty("state", st);
             String lbl = trainLabel(s, t);
             if (lbl != null) o.addProperty("label", lbl);
-            o.addProperty("ok", auto && !isPaused);
+            o.addProperty("ok", night || (auto && !isPaused));
             List<?> cars = (List<?>) carriages.invoke(t);
             if (!cars.isEmpty()) {
                 Vec3 a = (Vec3) pos.invoke(lead.invoke(cars.get(0)), graphGetter.invoke(t));

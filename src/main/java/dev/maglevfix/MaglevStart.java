@@ -238,6 +238,24 @@ public final class MaglevStart {
                         java.util.List<String> ord = MaglevMenu.scheduleOrder(BuilderJob.of(src.getServer()), tk);
                         String want = ord.isEmpty() ? "-" : ord.get(Math.floorMod(entry, ord.size()));
                         line += " | P" + (tk + 1) + " wants '" + want + "' " + (names.contains(want) ? "(exists)" : "(MISSING of " + names.size() + ")");
+                        try {   // which car has which conductor (Create decides this when the train is assembled)
+                            Class<?> carC = Class.forName(P + "content.trains.entity.Carriage"), cplC = Class.forName("net.createmod.catnip.data.Couple");
+                            Class<?> cceC = Class.forName(P + "content.trains.entity.CarriageContraptionEntity"), ccC = Class.forName(P + "content.trains.entity.CarriageContraption");
+                            java.util.List<?> cars = (java.util.List<?>) pub.findGetter(train, "carriages", java.util.List.class).invoke(t);
+                            StringBuilder sb = new StringBuilder(" | cars:");
+                            for (int ci = 0; ci < cars.size(); ci++) {
+                                Object car = cars.get(ci);
+                                Object pc = pub.findGetter(carC, "presentConductors", cplC).invoke(car);
+                                Object ent = virt(carC, "anyAvailableEntity", cceC).invoke(car);
+                                String bc = "?";
+                                if (ent != null) {
+                                    Object con = ((net.minecraft.world.entity.Entity) ent).getClass().getMethod("getContraption").invoke(ent);
+                                    if (ccC.isInstance(con)) bc = String.valueOf(pub.findGetter(ccC, "blockConductors", cplC).invoke(con));
+                                }
+                                sb.append(" #").append(ci).append(" present=").append(pc).append(" block=").append(bc);
+                            }
+                            line += sb;
+                        } catch (Throwable ex) { line += " | cars: " + ex; }
                     }
                 } catch (Throwable ignored) {}
                 line += String.format(" | doubleEnded=%s derailed=%s navFail=%s noDriver=%s track=%s",
@@ -479,6 +497,27 @@ public final class MaglevStart {
     }
 
     /** Safety: send every train back to the first station and park it there (Start resumes). */
+    /** 23:00: every train finishes its current trip (its schedule ends at the interchange) and then stays there */
+    static int lastTrains(net.minecraft.server.MinecraftServer s) {
+        int n = 0;
+        try {
+            Class<?> train = Class.forName(P + "content.trains.entity.Train");
+            Class<?> runtimeCls = Class.forName(P + "content.trains.schedule.ScheduleRuntime");
+            Class<?> scheduleCls = Class.forName(P + "content.trains.schedule.Schedule");
+            MethodHandles.Lookup pub = MethodHandles.publicLookup();
+            for (Object[] tk : lineTrains(s)) {
+                Object runtime = pub.findGetter(train, "runtime", runtimeCls).invoke(tk[0]);
+                Object sch = virt(runtimeCls, "getSchedule", scheduleCls).invoke(runtime);
+                if (sch == null) continue;
+                pub.findSetter(scheduleCls, "cyclic", boolean.class).invoke(sch, false);   // run to the end of the list once more
+                n++;
+            }
+        } catch (Throwable e) {
+            LOG.warn("[Maglev] couldn't set the last trains: {}", e.toString());
+        }
+        return n;
+    }
+
     public static int returnAll(CommandSourceStack src) {
         BuilderJob.setHalted(src.getServer(), false);   // they have to move to get back
         try {

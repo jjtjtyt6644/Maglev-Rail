@@ -10,7 +10,10 @@ Stand somewhere, press **N**, click **Build here**. A few minutes later you have
 The first station has 3 main-line tracks straight ahead (Local, Express, Local) plus branches curving **left** and **right**, each with its own stations and terminus. Choose how many trains you want (3-16); every extra train adds a branch.
 
 ### 🚄 Floating bullet trains
-**2-8 cars**, styled after Japan's L0 Series: long nose, big windows, walk-through gangways, seats, and doors that open at every stop. Up to **360 km/h**.
+**2-8 cars**, styled after Japan's L0 Series: long nose, roomy cars with ceiling lights and luggage racks, a separate driver's cab, walk-through gangways, and doors that open at every stop. Up to **360 km/h**.
+
+### 🌙 Night service
+Like a real metro: closing warnings, last trains at 23:00 finish their trip and park at the interchange, boards say *Service closed*, and service starts again at 06:00 (optional).
 
 ### ⚡ Fast building
 All trains appear at once, several lines are laid side by side at the same time, and the builder paces itself so the server never freezes. The Build tab shows a live checklist: what's being built now, km and stations per line, and time left.
@@ -28,7 +31,7 @@ Press **Start** and every train runs back and forth by itself with a fixed stop 
 Length, any number of stations, train cars, direction, **curves** (left/right bends) and **number of trains** - then **preview** the route as glowing particles with a terrain check.
 
 ### 📱 Maglev Phone
-Every player gets one: lock screen, home screen and apps - live **departures**, **plan a trip** (which platform, when it leaves, ride time), **live map**, **trains**, **compass to any station**, **stop alerts** that wake you before your stop, stats, weather and settings.
+Every player gets one: lock screen, home screen and apps - **service status**, live **departures**, **plan a trip** (which platform, when it leaves, ride time), **live map**, **trains**, **compass to any station**, **stop alerts** that wake you before your stop, stats, weather and settings.
 
 ### 📋 Stations that feel real
 Giant departure boards on footbridges, platform boards, platform screens with arrival countdowns, an on-train screen with next stop and arrival time, chimes and a maglev hum.

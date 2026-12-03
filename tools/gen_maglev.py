@@ -69,40 +69,44 @@ def body_col(x, end_wall):
     for z in (ZE1, ZE2):                                         # floor-to-ceiling windows
         put(x, 2, z, WHITE if pillar else BAND)
         put(x, 3, z, WHITE if pillar else GLASS)
-    put(x, 4, ZE1, QST("south")); put(x, 4, ZE2, QST("north"))
-    put(x, 4, ZM1, Q); put(x, 4, ZM2, Q)
-    put(x, 4, ZC, Q if end_wall or pillar else GLASS)            # sky-light roof strip
+    for z in (ZE1, ZE2): put(x, 4, z, WHITE)                      # upper body (the car is 3 blocks tall inside)
+    put(x, 5, ZE1, QST("south")); put(x, 5, ZE2, QST("north"))   # rounded roof
+    put(x, 5, ZM1, Q); put(x, 5, ZM2, Q)
+    put(x, 5, ZC, "minecraft:sea_lantern" if pillar and not end_wall else Q)   # ceiling lights down the aisle
     if end_wall:   # end wall with a door in the middle to walk to the next car
-        for z in (ZM1, ZM2): put(x, 2, z, WHITE); put(x, 3, z, WHITE)
-        put(x, 2, ZC, END_DOOR("lower")); put(x, 3, ZC, END_DOOR("upper"))
+        for z in (ZM1, ZM2):
+            for y in (2, 3, 4): put(x, y, z, WHITE)
+        put(x, 2, ZC, END_DOOR("lower")); put(x, 3, ZC, END_DOOR("upper")); put(x, 4, ZC, WHITE)
 
 def gangway(x):
     """Covered walkway between two cars (glued to the car in front of it)."""
     put(x, 1, ZC, WHITE)
-    for z in (ZM1, ZM2): put(x, 1, z, BELLOWS); put(x, 2, z, BELLOWS); put(x, 3, z, BELLOWS)
-    put(x, 4, ZC, BELLOWS)
+    for z in (ZM1, ZM2):
+        for y in (1, 2, 3, 4): put(x, y, z, BELLOWS)
+    put(x, 4, ZC, BELLOWS); put(x, 5, ZC, BELLOWS)
 
 def cab(x, drive_dir):
     """Driver cab: glass all round. Middle controls = yours (stand right behind them).
     Side controls + Blaze Burner behind them = the autopilot's conductor, out of your way."""
     put(x, 1, ZE1, SKIRT); put(x, 1, ZE2, SKIRT)
     for z in (ZM1, ZC, ZM2): put(x, 1, z, WHITE)
-    for z in (ZE1, ZE2): put(x, 2, z, GLASS); put(x, 3, z, GLASS)
+    for z in (ZE1, ZE2):
+        for y in (2, 3, 4): put(x, y, z, GLASS)
     put(x, 2, ZC, CONTROLS(drive_dir))
     put(x, 2, ZM2, CONTROLS(drive_dir))
-    put(x, 4, ZE1, QST("south")); put(x, 4, ZE2, QST("north"))
-    put(x, 4, ZM1, Q); put(x, 4, ZC, GLASS); put(x, 4, ZM2, Q)
+    put(x, 5, ZE1, QST("south")); put(x, 5, ZE2, QST("north"))
+    put(x, 5, ZM1, Q); put(x, 5, ZC, GLASS); put(x, 5, ZM2, Q)
 
 # nose height profiles (top surface, in blocks) for each of the 5 columns, k = 1..10 from the cab
-HC = [4.5, 4.5, 4.0, 3.5, 3.5, 3.0, 3.0, 2.5, 2.0, 1.5]   # centre
-HM = [4.5, 4.0, 4.0, 3.5, 3.0, 3.0, 2.5, 2.5, 2.0, 1.0]   # z5 / z7
-HE = [4.0, 3.5, 3.0, 3.0, 2.5, 2.5, 2.0, 2.0, 1.5, 0.0]   # outer z4 / z8 (lowest = rounded nose)
+HC = [5.5, 5.5, 5.0, 4.5, 4.0, 3.5, 3.0, 2.5, 2.0, 1.5]   # centre
+HM = [5.5, 5.0, 4.5, 4.0, 3.5, 3.0, 2.5, 2.5, 2.0, 1.0]   # z5 / z7
+HE = [5.0, 4.5, 4.0, 3.5, 3.0, 2.5, 2.0, 2.0, 1.5, 0.0]   # outer z4 / z8 (lowest = rounded nose)
 def nose_col(x, z, top, kind, k, rear):
     y = 1
     while y + 1 <= top:
         b = WHITE
         if kind == "edge" and y == 2: b = STRIPE                          # blue livery sweeps down the nose
-        if y == 3 and (k <= 3 if kind != "edge" else k <= 2): b = GLASS    # big wrap-around windshield
+        if y in (3, 4) and (k <= 3 if kind != "edge" else k <= 2): b = GLASS    # big wrap-around windshield
         if kind == "edge" and y == 2 and k == 1: b = GLASS
         put(x, y, z, b); y += 1
     if top > 0 and top - y >= 0.5 - 1e-9:
@@ -135,9 +139,9 @@ for (x0, x1, b0, b1, bog, kind) in CARS:
     if kind in ("mid", "front"): ends.append((b0, b0 + 1, "east"))
     if kind in ("rear", "mid"): ends.append((b1, b1 - 1, "west"))
     for wall, sx, face in ends:
-        for z, lines in ((ZM1, TV_WARN), (ZM2, TV_INFO)):
-            put(wall, 3, z, "minecraft:black_concrete")
-            put(sx, 3, z, TV_SIGN(face, lines))
+        for z, lines in ((ZM1, TV_WARN), (ZM2, TV_INFO)):   # overhead screens
+            put(wall, 4, z, "minecraft:black_concrete")
+            put(sx, 4, z, TV_SIGN(face, lines))
     doors = (b0 + 2, b1 - 2)
     for d in doors:                                   # Create train doors (platform side); they open by themselves at stations
         put(d, 2, ZE1, DOOR("lower")); put(d, 3, ZE1, DOOR("upper"))
@@ -146,13 +150,31 @@ for (x0, x1, b0, b1, bog, kind) in CARS:
         for z in (ZM1, ZM2):
             if z == ZM1 and any(abs(xx - d) <= 1 for d in doors): continue   # keep the doorways clear
             put(xx, 2, z, SEAT)
+    for xx in range(b0 + 2, b1 - 1):                  # overhead luggage racks above the seats (not over doorways)
+        if any(abs(xx - d) <= 1 for d in doors) or xx in (b0 + 1, b1 - 1): continue
+        for z in (ZM1, ZM2):
+            if (xx, 4, z) not in T: put(xx, 4, z, "minecraft:smooth_quartz_slab[type=top]")
     for bx in bog:
         put(bx, 1, ZC, BOGEY)
 # conductors: Blaze Burners behind the side (autopilot) controls. A block can't die or wander off, and Create
 # accepts a lit Blaze Burner as a conductor (right-click it with the schedule, or use /maglev start).
 for bx in BLAZES:
     put(bx, 2, ZM2, BLAZE)
-    T.pop((bx, 2, ZC), None)                          # driver's standing spot behind the middle controls
+    put(bx, 2, ZC, "create:black_seat")               # cushioned driver's seat behind the middle controls
+# driver's cab: a wall with an ordinary (hinged) door between the cab and the passengers. Stations only open the
+# sliding train doors, so this one stays shut at every stop - only the driver opens it.
+for bx, step in ((BLAZES[0], 1), (BLAZES[1], -1)):
+    wx = bx + step                                    # one column into the car, behind the driver's spot
+    face = "east" if step > 0 else "west"
+    for z in (ZM1, ZM2):
+        for y in (2, 3, 4): put(wx, y, z, WHITE)
+    put(wx, 2, ZC, f"minecraft:birch_door[facing={face},half=lower,hinge=left,open=false]")
+    put(wx, 3, ZC, f"minecraft:birch_door[facing={face},half=upper,hinge=left,open=false]")
+    put(wx, 4, ZC, WHITE)
+    put(wx, 4, ZM1, WHITE); put(wx, 4, ZM2, WHITE)
+    # a second control panel on the other side of the cab's Blaze Burner (in this wall): Create then counts the
+    # burner as the driver for BOTH directions, whichever way round the train was assembled
+    put(wx, 2, ZM2, f"create:controls[facing={'east' if step < 0 else 'west'}]")
 CONDUCTOR_SEAT, REAR_SEAT = BLAZES[1], BLAZES[0]
 for (xx, y, z), b in list(T.items()):        # rear lamps face backwards
     if xx < CARS[0][2] and b == LIGHT("east"): T[(xx, y, z)] = LIGHT("west")
@@ -166,7 +188,7 @@ GRAVITY = [("minecraft:sand", "minecraft:sandstone"), ("minecraft:red_sand", "mi
            ("minecraft:gravel", "minecraft:stone"), ("minecraft:suspicious_sand", "minecraft:sandstone"),
            ("minecraft:suspicious_gravel", "minecraft:stone")]
 CLEAR_SIDE = 0           # nothing cleared beside the outer walls: branch tracks sit flush against the main line
-CLEAR_UP = 7             # headroom: train is 4 tall (y1..y4), clear up to y7
+CLEAR_UP = 7             # headroom: train is 5 tall (y1..y5), clear up to y7
 TRACKS = 3               # platform 1 = local, 2 = express, 3 = local (staggered)
 DZ = 9                   # track spacing (each track: platform 2 + wall + train 5 + wall)
 ZMAX = ZW2 + DZ * (TRACKS - 1) + CLEAR_SIDE
@@ -230,7 +252,7 @@ def platform(x0, x1, out):
             if xx % 16 == 12:   # platform number on the pillar
                 o(f"setblock ~{xx} ~4 ~{ZP2 + dz} " + SIGN("south", ["PLATFORM", str(k + 1 + PLAT_BASE), KIND[k], ""], "light_blue"))
             if xx % 8 == 0: o(f"setblock ~{xx} ~6 ~{ZP2 + dz} {LIGHT('down')}")
-            if xx % 64 == 40: o(f"setblock ~{xx} ~6 ~{ZP1 + dz} {BOARD}[facing=east]")   # small platform board
+            if xx % 32 == 16: o(f"setblock ~{xx} ~6 ~{ZP1 + dz} {BOARD}[facing=east]")   # small platform board (one per piece: every station gets them)
         F(x0, 7, ZP1 + dz, x1, 7, ZW1 + dz, QSLAB)
         F(x0, 7, ZP2 + dz, x1, 7, ZP2 + dz, "minecraft:light_blue_stained_glass")
 
@@ -281,7 +303,7 @@ for name, (x0, x1, *_r) in (("car_rear", CARS[0]), ("car_mid", CARS[1]), ("car_f
     for (key, b) in sorted(T.items(), key=lambda kv: ("bogey" in kv[1], kv[0])):
         if x0 <= key[0] <= x1: C.append(f"setblock ~{key[0] - x0} ~{key[1]} ~{key[2]} {b}")
     n = x1 - x0 + 1
-    C.append(f"summon create:super_glue ~{n / 2:g} ~1 ~{ZC}.5 {{From:[0.0d,0.0d,0.0d],To:[{n}.0d,4.0d,5.0d]}}")
+    C.append(f"summon create:super_glue ~{n / 2:g} ~1 ~{ZC}.5 {{From:[0.0d,0.0d,0.0d],To:[{n}.0d,5.0d,5.0d]}}")
     write(name, C)
 
 SCHED = ("{Entries:["

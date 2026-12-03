@@ -21,14 +21,14 @@ public class PhoneScreen extends Screen {
     private static final int W = 196, H = 344;
     private static final int BODY = 0xFF111318, FRAME = 0xFF2A2E36, CARD = 0xF0161A22, CARD_HI = 0xF01D2230,
             TEXT = 0xFFE9EDF3, MUTED = 0xFF8D95A6, DIM = 0xFF5A6273, ACCENT = 0xFF3FA9FF, OK = 0xFF4CD787, EXP = 0xFFFF7A7A, WARN = 0xFFFFC23D;
-    private static final int LOCK = -1, HOME = 0, JOURNEYS = 1, MAP = 2, TRAINS = 3, FIND = 4, ALERTS = 5, STATS = 6, WEATHER = 7, SETTINGS = 8;
-    private static final String[] APPS = {"Journeys", "Live Map", "Trains", "Find", "Alerts", "Stats", "Weather", "Settings"};
+    private static final int LOCK = -1, HOME = 0, JOURNEYS = 1, MAP = 2, TRAINS = 3, FIND = 4, ALERTS = 5, STATS = 6, WEATHER = 7, SETTINGS = 8, STATUS = 9;
+    private static final String[] APPS = {"Journeys", "Live Map", "Trains", "Find", "Alerts", "Stats", "Weather", "Settings", "Service Status"};
     /** short names under the home-screen icons (the full name is on the app's title bar) */
-    private static final String[] SHORT = {"Trips", "Map", "Trains", "Find", "Alerts", "Stats", "Weather", "Settings"};
+    private static final String[] SHORT = {"Trips", "Map", "Trains", "Find", "Alerts", "Stats", "Weather", "Settings", "Status"};
     private static final String[] DESC = {"Departures from here + plan a trip", "Where every train is right now", "Every train and its next stops",
-            "Compass to any station", "Wake me at my stop", "Your rides + achievements", "Time, weather, moon", "Wallpaper, clock, sounds"};
-    private static final String[] GLYPH = {"⇄", "≡", "▶", "➤", "♪", "★", "☀", "⚙"};
-    private static final int[] TINT = {0xFF2F7CF6, 0xFF14A38B, 0xFF7B5CF0, 0xFFF08A24, 0xFFE5484D, 0xFFE0B22E, 0xFF3BB0E8, 0xFF6B7280};
+            "Compass to any station", "Wake me at my stop", "Your rides + achievements", "Time, weather, moon", "Wallpaper, clock, sounds", "Lines, service hours, night break"};
+    private static final String[] GLYPH = {"⇄", "≡", "▶", "➤", "♪", "★", "☀", "⚙", "◉"};
+    private static final int[] TINT = {0xFF2F7CF6, 0xFF14A38B, 0xFF7B5CF0, 0xFFF08A24, 0xFFE5484D, 0xFFE0B22E, 0xFF3BB0E8, 0xFF6B7280, 0xFF22B573};
     private static final int[][] WALLS = {{0xFF0B1A33, 0xFF04060B}, {0xFF2A0F3A, 0xFF07040B}, {0xFF0C2B24, 0xFF030806}, {0xFF33180B, 0xFF0A0503}, {0xFF1C1F26, 0xFF08090C}};
 
     // phone settings (kept in config/maglevrail-phone.properties)
@@ -37,7 +37,7 @@ public class PhoneScreen extends Screen {
 
     private JsonObject d;
     private int app = LOCK, page = 0, sel = -1, findTarget = -1;
-    private final int[] scroll = new int[SETTINGS + 1];
+    private final int[] scroll = new int[STATUS + 1];
     private int contentH;
     private long lastRefresh, opened, appAt, bannerAt;
     private String banner = "", bannerKey = "";
@@ -247,6 +247,7 @@ public class PhoneScreen extends Screen {
                 case ALERTS -> alerts(g, mx, my, sx + 8, by, sw - 16);
                 case STATS -> stats(g, sx + 8, by, sw - 16);
                 case WEATHER -> weather(g, sx + 8, by, sw - 16);
+                case STATUS -> status(g, sx + 8, by, sw - 16);
                 default -> settings(g, mx, my, sx + 8, by, sw - 16);
             };
             g.disableScissor();
@@ -287,6 +288,85 @@ public class PhoneScreen extends Screen {
         return 0xFF000000 | (r << 16) | (g << 8) | bb;
     }
 
+    // ------------------------------------------------------------------ service status
+    private JsonObject svc() { return d.has("service") && d.get("service").isJsonObject() ? d.getAsJsonObject("service") : new JsonObject(); }
+    private String svcState() { return str(svc(), "state"); }
+    private int svcColour(String st) {
+        return switch (st) { case "running" -> OK; case "night" -> 0xFF9C8CFF; case "stopped" -> EXP; case "building", "parked" -> WARN; default -> DIM; };
+    }
+    private String svcTitle(String st) {
+        return switch (st) { case "running" -> "Good service"; case "night" -> "Night break"; case "stopped" -> "Stopped";
+            case "building" -> "Under construction"; case "parked" -> "Not started"; default -> "No line"; };
+    }
+    /** "in 2 h 10 min" of game time, plus the real-world wait (1 game hour = 50 s) */
+    private static String gameIn(long min) {
+        String g = min >= 60 ? (min / 60) + " h " + (min % 60) + " min" : min + " min";
+        long real = min * 50 / 60;
+        return g + "  (" + (real >= 60 ? (real / 60) + " min" : real + " s") + " real)";
+    }
+    /** a card saying the service isn't normal right now; returns the y below it (or y when all is fine) */
+    private int serviceNotice(GuiGraphics g, int x, int y, int w) {
+        String st = svcState();
+        if (st.isEmpty() || st.equals("running") || st.equals("none")) return y;
+        int c = svcColour(st);
+        String sub = st.equals("night") ? "Trains resume at 06:00, in " + gameIn(svc().get("changeMin").getAsLong()) : str(svc(), "text");
+        int lines = font.split(Component.literal(sub), w - 20).size();
+        int h = 18 + lines * 10 + 4;
+        rr(g, x, y, w, h, 8, 0xF01B1830);
+        rr(g, x, y, 3, h, 1, c);
+        text(g, (st.equals("night") ? "☾ " : "⚠ ") + svcTitle(st), x + 9, y + 5, c);
+        para(g, sub, x + 9, y + 16, w - 18, MUTED);
+        return y + h + 6;
+    }
+
+    private int status(GuiGraphics g, int x, int y, int w) {
+        JsonObject sv = svc();
+        String st = svcState();
+        int c = svcColour(st);
+        // big status card
+        rr(g, x, y, w, 50, 10, CARD);
+        float pulse = 0.6f + 0.4f * (float) Math.abs(Math.sin(System.currentTimeMillis() / 500.0));
+        rr(g, x + 9, y + 10, 10, 10, 5, st.equals("running") ? mixc(0xFF000000, c, pulse) : c);
+        big(g, svcTitle(st), x + 24 + font.width(svcTitle(st)) * 3 / 4, y + 9, 1.4f, TEXT);
+        Fit.text(g, font, str(sv, "text"), x + 9, y + 28, w - 18, MUTED);
+        boolean night = sv.has("night") && sv.get("night").getAsBoolean();
+        if (night && sv.has("changeMin"))
+            Fit.text(g, font, (st.equals("night") ? "Morning service in " : "Last trains in ") + gameIn(sv.get("changeMin").getAsLong()), x + 9, y + 38, w - 18, DIM);
+        y += 56;
+        // service hours: a 24 h bar (06:00 on the left), service window in green, now marker
+        text(g, "SERVICE HOURS", x + 2, y, DIM);
+        right(g, night ? "06:00 - 23:00" : "all day", x + w - 2, y, MUTED);
+        y += 11;
+        rr(g, x, y, w, 8, 4, 0xFF232836);
+        if (night) rr(g, x, y, (int) (w * 17 / 24.0), 8, 4, 0xFF1F6E46); else rr(g, x, y, w, 8, 4, 0xFF1F6E46);
+        long dt = sv.has("dayTicks") ? sv.get("dayTicks").getAsLong() : 0;
+        int nx = x + (int) (w * dt / 24000.0);
+        rr(g, nx - 1, y - 2, 3, 12, 1, TEXT);
+        text(g, "06", x, y + 11, DIM); centre(g, "23", x + (int) (w * 17 / 24.0), y + 11, DIM); right(g, "06", x + w, y + 11, DIM);
+        y += 26;
+        // every line
+        JsonArray ls = arr(sv, "lines");
+        text(g, ls.size() + (ls.size() == 1 ? " LINE" : " LINES"), x + 2, y, DIM);
+        y += 11;
+        for (JsonElement e : ls) {
+            JsonObject l = e.getAsJsonObject();
+            boolean br = l.has("branch") && l.get("branch").getAsBoolean();
+            boolean bld = l.has("building") && l.get("building").getAsBoolean();
+            String ls2 = bld ? "building" : st;
+            rr(g, x, y, w, 30, 8, CARD);
+            rr(g, x, y + 4, 3, 22, 1, br ? 0xFF9C7CFF : ACCENT);
+            text(g, str(l, "name"), x + 8, y + 5, TEXT);
+            String pf = "P" + str(l, "platforms");
+            right(g, pf, x + w - 8, y + 5, br ? 0xFFC3A8FF : ACCENT);
+            String to = str(l, "to");
+            String info = (to.isEmpty() ? "" : "to " + to + "  ·  ") + l.get("stations").getAsInt() + " stops  ·  " + l.get("km").getAsDouble() + " km";
+            Fit.text(g, font, info, x + 8, y + 17, w - 70, DIM);
+            right(g, svcTitle(ls2), x + w - 8, y + 17, svcColour(ls2));
+            y += 34;
+        }
+        return y;
+    }
+
     // ------------------------------------------------------------------ lock + home
     private void lock(GuiGraphics g, int mx, int my, int sx, int sy, int sw, int sh) {
         int cx = sx + sw / 2;
@@ -304,6 +384,16 @@ public class PhoneScreen extends Screen {
         right(g, "now", sx + sw - 16, ny + 5, DIM);
         String line = deps.isEmpty() ? (where.isEmpty() ? "No trains running" : where) : depLine(deps.get(0).getAsJsonObject());
         Fit.text(g, font, line, sx + 36, ny + 18, sw - 52, TEXT);
+        String svst = svcState();
+        if (!svst.isEmpty() && !svst.equals("running") && !svst.equals("none")) {   // service notice
+            ny += 40;
+            rr(g, sx + 10, ny, sw - 20, 34, 10, 0xC0161A22);
+            rr(g, sx + 16, ny + 6, 14, 14, 4, TINT[STATUS - 1]);
+            centre(g, GLYPH[STATUS - 1], sx + 23, ny + 9, TEXT);
+            text(g, "Service Status", sx + 36, ny + 5, MUTED);
+            String sub = svst.equals("night") ? "Night break · back at 06:00" : svcTitle(svst);
+            Fit.text(g, font, sub, sx + 36, ny + 18, sw - 52, svcColour(svst));
+        }
         String alert = str(d, "alert");
         if (!alert.isEmpty()) {
             ny += 40;
@@ -330,6 +420,15 @@ public class PhoneScreen extends Screen {
         rr(g, sx + 8, wy, sw - 16, 58, 12, 0xC0161A22);
         boolean onTrain = d.has("onTrain") && d.get("onTrain").getAsBoolean();
         text(g, onTrain ? "YOUR TRAIN" : "YOU ARE", sx + 16, wy + 7, onTrain ? ACCENT : DIM);
+        String hs = svcState();
+        if (!hs.isEmpty() && !hs.equals("none")) {   // service pill, top right of the widget
+            String pl = svcTitle(hs);
+            int pw = font.width(pl) + 14, px = sx + sw - 16 - pw;
+            rr(g, px, wy + 5, pw, 11, 5, 0x60000000);
+            rr(g, px + 4, wy + 8, 5, 5, 2, svcColour(hs));
+            text(g, pl, px + 11, wy + 7, svcColour(hs));
+            click(px, wy + 5, pw, 11, () -> go(STATUS));
+        }
         Fit.text(g, font, str(d, "where"), sx + 16, wy + 18, sw - 32, TEXT);
         JsonArray deps = arr(d, "departures");
         String nx = onTrain ? str(d, "now") : deps.isEmpty() ? "No trains running" : "Next: " + depLine(deps.get(0).getAsJsonObject());
@@ -369,6 +468,7 @@ public class PhoneScreen extends Screen {
 
     // ------------------------------------------------------------------ apps (each returns the y below its content)
     private int journeys(GuiGraphics g, int mx, int my, int x, int y, int w) {
+        y = serviceNotice(g, x, y, w);
         boolean onTrain = d.has("onTrain") && d.get("onTrain").getAsBoolean();
         rr(g, x, y, w, 30, 8, CARD);
         text(g, onTrain ? "YOUR TRAIN" + (str(d, "now").isEmpty() ? "" : "  ·  " + str(d, "now").toUpperCase()) : "YOU ARE", x + 7, y + 5, onTrain ? ACCENT : DIM);

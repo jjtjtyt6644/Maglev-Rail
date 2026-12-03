@@ -148,7 +148,11 @@ public final class BuilderJob extends SavedData {
             java.util.List<String> parts = new java.util.ArrayList<>();
             if (!mainDone) parts.add(corner >= 0 ? "curving the main line" : noMidStops ? "adding a station at the end" : "laying the main line");
             for (Branch b : branches) if (b.phase == 2) parts.add(b.corner >= 0 ? "curving the " + b.side() + " away" : "laying the " + b.side());
-            now = parts.isEmpty() ? "Finishing off" : Character.toUpperCase(parts.get(0).charAt(0)) + String.join(", ", parts).substring(1);
+            int brs = parts.size() - (mainDone ? 0 : 1);
+            String first = parts.isEmpty() ? "finishing off" : parts.get(0);
+            if (!mainDone && brs > 0) first += " + " + brs + " branch" + (brs == 1 ? "" : "es");   // short: the checklist shows the rest
+            else if (mainDone && parts.size() > 1) first = "laying " + parts.size() + " branches at once";
+            now = Character.toUpperCase(first.charAt(0)) + first.substring(1);
         }
         o.addProperty("now", now);
         o.addProperty("eta", (int) Math.round(eta));
@@ -211,6 +215,9 @@ public final class BuilderJob extends SavedData {
     private boolean autopilot;
     /** Stop all is on: every train is held still (re-checked every 5 s) until Resume */
     boolean halted;
+    boolean nightParked;   // night break: parked at the interchange 23:00-06:00
+    private int lastWarn;
+    private boolean readyAnnounced = true;   // (true after loading a finished line: don't announce it again)  // last "closing / opening in N minutes" warning sent
     static void setHalted(MinecraftServer s, boolean on) { BuilderJob j = get(s); j.halted = on; j.setDirty(); }
     public static void setAutopilot(MinecraftServer s, boolean on) { BuilderJob j = get(s); j.autopilot = on; j.setDirty(); }
     boolean autopilotOn() { return autopilot && hasLine && !clearing; }   // (x can be negative, so it can't double as the on/off flag)
@@ -289,12 +296,15 @@ public final class BuilderJob extends SavedData {
         boolean[] ok = {true};
         // a margin all round: fill/setblock also update the neighbours one block outside the piece, and reading an
         // unloaded chunk there would load it synchronously (that can stall the server for a minute)
-        r.chunks(u0 - 1, u1 + 1, -3, span + 1, (cx, cz) -> { force(lvl, cx, cz, true); if (!lvl.hasChunk(cx, cz)) ok[0] = false; });
+        r.chunks(u0 - 1, u1 + 1, -3, span + 1, (cx, cz) -> { force(lvl, cx, cz, true); if (!ready(lvl, cx, cz)) ok[0] = false; });
         return ok[0];
     }
+    /** really loaded (hasChunk only says the chunk was asked for - touching it before it's in blocks the server) */
+    static boolean ready(ServerLevel lvl, int cx, int cz) { return lvl.getChunkSource().getChunkNow(cx, cz) != null; }
+
     private static boolean areaReady(ServerLevel lvl, int cx, int cz, int r) {
         boolean ok = true;
-        for (int i = -r; i <= r; i++) for (int k = -r; k <= r; k++) { force(lvl, cx + i, cz + k, true); if (!lvl.hasChunk(cx + i, cz + k)) ok = false; }
+        for (int i = -r; i <= r; i++) for (int k = -r; k <= r; k++) { force(lvl, cx + i, cz + k, true); if (!ready(lvl, cx + i, cz + k)) ok = false; }
         return ok;
     }
     private void releaseArea(MinecraftServer s, int cx, int cz, int r) {
@@ -592,13 +602,13 @@ public final class BuilderJob extends SavedData {
         Frame f = j.frame();
         f.chunks(-4, trainLen(MAX_CARS) + 8, -1, Z_SPAN, (cx, cz) -> lvl.getChunk(cx, cz));
         for (int k = 0; k < TRACKS; k++)   // leftover glue of the old trains
-            j.placeLines(s, lvl, java.util.List.of("execute positioned ~-2 ~1 ~4 run kill @e[type=create:super_glue,dx=" + (trainLen(MAX_CARS) + 4) + ",dy=4,dz=5]"), 0, 0, DZ * k);
+            j.placeLines(s, lvl, java.util.List.of("execute positioned ~-2 ~1 ~4 run kill @e[type=create:super_glue,dx=" + (trainLen(MAX_CARS) + 4) + ",dy=5,dz=5]"), 0, 0, DZ * k);
         j.placeTrains(s, lvl, f);
         for (Branch b : j.branches) {   // and the branch trains
             if (b.route == null) continue;
             Frame bf = b.route.frame(0);
             bf.chunks(-4, trainLen(MAX_CARS) + 8, -1, b.route.span(), (cx, cz) -> lvl.getChunk(cx, cz));
-            Placer.runLines(s, lvl, bf, java.util.List.of("execute positioned ~-2 ~1 ~4 run kill @e[type=create:super_glue,dx=" + (trainLen(MAX_CARS) + 4) + ",dy=4,dz=5]"), 0, 0, 0);
+            Placer.runLines(s, lvl, bf, java.util.List.of("execute positioned ~-2 ~1 ~4 run kill @e[type=create:super_glue,dx=" + (trainLen(MAX_CARS) + 4) + ",dy=5,dz=5]"), 0, 0, 0);
             j.placeOneTrain(s, lvl, bf);
             paint(s, lvl, bf, COLOURS[(b.num - 4) % COLOURS.length], 0, j.trainLen());
         }
@@ -678,6 +688,48 @@ public final class BuilderJob extends SavedData {
         }
         return out;
     }
+    /** service status for the phone: state, a sentence, minutes (game) to the next change, and every line */
+    com.google.gson.JsonObject serviceJson(MinecraftServer s) {
+        com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+        long t = s.overworld().getDayTime() % 24000L;   // 0 = 06:00, 17000 = 23:00
+        boolean nightOn = MaglevConfig.NIGHT.get();
+        String state, text;
+        if (!hasLine) { state = "none"; text = "No maglev line in this world yet"; }
+        else if (clearing) { state = "building"; text = "The line is being removed"; }
+        else if (!isFinished()) { state = "building"; text = "Line under construction - trains start when it's finished"; }
+        else if (nightParked) { state = "night"; text = "Night break - every train is parked at Maglev Interchange until 06:00"; }
+        else if (halted) { state = "stopped"; text = "All trains stopped by an operator"; }
+        else if (!autopilotOn()) { state = "parked"; text = "Trains are parked - an operator has to press Start"; }
+        else { state = "running"; text = "Good service on all lines"; }
+        o.addProperty("state", state);
+        o.addProperty("text", text);
+        o.addProperty("night", nightOn);
+        // game minutes until 23:00 (while running) or until 06:00 (during the night break)
+        long ticks = state.equals("night") ? (24000L - t) % 24000L : (17000L - t + 24000L) % 24000L;
+        o.addProperty("changeMin", ticks * 60 / 1000);
+        o.addProperty("dayTicks", t);
+        com.google.gson.JsonArray lines = new com.google.gson.JsonArray();
+        if (hasLine) {
+            com.google.gson.JsonObject m = new com.google.gson.JsonObject();
+            m.addProperty("name", "Main line"); m.addProperty("platforms", "1-3"); m.addProperty("trains", TRACKS);
+            m.addProperty("stations", mains(0).size()); m.addProperty("km", Math.round(x / 100.0) / 10.0);
+            m.addProperty("to", mains(0).isEmpty() ? "" : mains(0).get(mains(0).size() - 1).name);
+            m.addProperty("branch", false);
+            lines.add(m);
+            for (Branch b : branches) {
+                com.google.gson.JsonObject l = new com.google.gson.JsonObject();
+                l.addProperty("name", lineName(b.track())); l.addProperty("platforms", String.valueOf(b.num)); l.addProperty("trains", 1);
+                l.addProperty("stations", mains(b.track()).size()); l.addProperty("km", Math.round(Math.max(0, b.x) / 100.0) / 10.0);
+                l.addProperty("to", b.endName == null ? "" : b.endName);
+                l.addProperty("branch", true);
+                l.addProperty("building", b.phase < 3);
+                lines.add(l);
+            }
+        }
+        o.add("lines", lines);
+        return o;
+    }
+
     /** "Main line" / "Left branch" / "Right branch" */
     static String lineName(int track) {
         if (track < TRACKS) return "Main line";
@@ -920,9 +972,15 @@ public final class BuilderJob extends SavedData {
         else if (s.getTickCount() % 100 == 0 && j.autopilotOn()) MaglevStart.watchdog(s, j);
         if (j.phase == 1) j.prepare(s);
         if (s.getTickCount() % 600 == 0 && j.isFinished()) j.recheckStations(s);
+        if (s.getTickCount() % 20 == 0) j.nightService(s);
+        if (s.getTickCount() % 20 == 0) {   // "ready" only once EVERYTHING is built (main line and every branch)
+            boolean fin = j.isFinished();
+            if (fin && !j.readyAnnounced) broadcast(s, "All " + j.trackCount() + " platforms are ready - press Start for " + j.trackCount() + " trains.", ChatFormatting.GREEN);
+            j.readyAnnounced = fin;
+        }
         if (s.getTickCount() % 20 == 0) {
             j.nameStations(s);
-            if (j.scheduleDirty && !j.halted && j.stations.stream().allMatch(st -> st.named && st.placed)) {
+            if (j.scheduleDirty && !j.halted && !j.nightParked && j.autopilotOn() && j.stations.stream().allMatch(st -> st.named && st.placed)) {
                 int n = MaglevStart.refreshLine(s, j);
                 j.scheduleDirty = MaglevStart.lastDeferred > 0;   // a moving train takes the new stops at its next station
                 if (n > 0) broadcast(s, "Autopilot updated on " + n + " train" + (n == 1 ? "" : "s") + ".", ChatFormatting.GRAY);
@@ -931,6 +989,37 @@ public final class BuilderJob extends SavedData {
     }
 
     /** Create only creates the station a few ticks after the block is placed, so keep trying until it takes the name. */
+    /** like a real metro: at 23:00 every train goes back to the interchange and parks; at 06:00 they run again */
+    private void nightService(MinecraftServer s) {
+        if (!MaglevConfig.NIGHT.get() || !isFinished() || halted) return;
+        long t = s.overworld().getDayTime() % 24000L;   // 0 = 06:00, 17000 = 23:00
+        boolean night = t >= 17000L;
+        // warnings 20, 15, 10 and 5 game minutes before closing (23:00) and before the morning service (06:00)
+        boolean closingSoon = !night && !nightParked && autopilotOn(), openingSoon = nightParked;
+        if (closingSoon || openingSoon) {
+            long toChange = closingSoon ? 17000L - t : (24000L - t) % 24000L;
+            int min = (int) Math.ceil(toChange * 60 / 1000.0);
+            int bucket = min > 20 ? 0 : ((min + 4) / 5) * 5;   // 20, 15, 10, 5
+            if (bucket == 0 || min <= 0) lastWarn = 0;
+            else if (bucket != lastWarn) {
+                lastWarn = bucket;
+                broadcast(s, closingSoon ? "Last trains in " + bucket + " minutes - the maglev closes at 23:00 for the night."
+                        : "The maglev opens in " + bucket + " minutes (06:00).", closingSoon ? ChatFormatting.YELLOW : ChatFormatting.AQUA);
+            }
+        }
+        net.minecraft.commands.CommandSourceStack src = s.createCommandSourceStack().withSuppressedOutput().withPermission(4);
+        if (night && !nightParked && autopilotOn()) {
+            nightParked = true; setDirty();
+            MaglevStart.lastTrains(s);    // finish this trip, end at the interchange, stay there
+            autopilot = false;            // (so the watchdog doesn't send them out again)
+            broadcast(s, "23:00 - last trains. Every train finishes its trip and then stays at Maglev Interchange; service starts again at 06:00.", ChatFormatting.GOLD);
+        } else if (!night && nightParked) {
+            nightParked = false; setDirty();
+            MaglevStart.run(src);
+            broadcast(s, "06:00 - good morning! The maglev is running again.", ChatFormatting.GREEN);
+        }
+    }
+
     /** a station Create doesn't know (never bound, or lost) gets loaded, bound and named again */
     private void recheckStations(MinecraftServer s) {
         java.util.Set<String> known = MaglevStart.knownStations();
@@ -958,7 +1047,8 @@ public final class BuilderJob extends SavedData {
             }
             var be = lvl.getBlockEntity(p);
             if (be == null) {   // the setblock went nowhere (chunk wasn't there yet) or got overwritten: place it again
-                if (lvl.getBlockState(p).isAir()) { st.placed = false; setDirty(); }
+                // anything but a station there (air, or a later platform piece built over it): place it again
+                if (!net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(lvl.getBlockState(p).getBlock()).getPath().equals("track_station")) { st.placed = false; setDirty(); }
                 continue;
             }
             try {
@@ -987,7 +1077,7 @@ public final class BuilderJob extends SavedData {
         Frame f = frame();
         f.chunks(-4, SECTION + 2, -1, Z_SPAN, (cx, cz) -> {
             force(lvl, cx, cz, true);
-            if (!lvl.hasChunk(cx, cz)) all[0] = false;
+            if (!ready(lvl, cx, cz)) all[0] = false;
         });
         prepTicks += INTERVAL;
         if (!all[0] && prepTicks < 600) return;                 // give background loading up to 30 s
@@ -1016,7 +1106,7 @@ public final class BuilderJob extends SavedData {
     /** one train (rear + middle cars + front) with its start marker, at u=0 of a single-track frame */
     private void placeOneTrain(MinecraftServer s, ServerLevel lvl, Frame f) {
         int len = trainLen();
-        Placer.runLines(s, lvl, f, java.util.List.of("execute positioned ~0 ~1 ~4 run kill @e[type=create:super_glue,dx=" + len + ",dy=4,dz=5]"), 0, 0, 0);
+        Placer.runLines(s, lvl, f, java.util.List.of("execute positioned ~0 ~1 ~4 run kill @e[type=create:super_glue,dx=" + len + ",dy=5,dz=5]"), 0, 0, 0);
         Placer.run(s, lvl, f, "car_rear", 0, 0, 0);
         for (int i = 0; i < cars - 2; i++) Placer.run(s, lvl, f, "car_mid", REAR_LEN + MID_LEN * i, 0, 0);
         Placer.run(s, lvl, f, "car_front", REAR_LEN + MID_LEN * (cars - 2), 0, 0);
@@ -1063,7 +1153,7 @@ public final class BuilderJob extends SavedData {
             int[] box = r.cornerBox(b.corner);
             Frame fa = r.frame(b.corner);
             boolean[] ok = {true};
-            fa.chunks(box[0] + b.cornerCol - 1, Math.min(box[1], box[0] + b.cornerCol + Corner.COLS) + 1, box[2] - 1, box[3] + 1, (cx, cz) -> { force(lvl, cx, cz, true); if (!lvl.hasChunk(cx, cz)) ok[0] = false; });
+            fa.chunks(box[0] + b.cornerCol - 1, Math.min(box[1], box[0] + b.cornerCol + Corner.COLS) + 1, box[2] - 1, box[3] + 1, (cx, cz) -> { force(lvl, cx, cz, true); if (!ready(lvl, cx, cz)) ok[0] = false; });
             if (!ok[0]) { stalled = true; return; }
             if (!Corner.build(lvl, r, b.corner, b.cornerCol, false)) { b.cornerCol += Corner.COLS; setDirty(); return; }
             Route.Leg nb = r.legs.get(b.corner + 1);
@@ -1105,7 +1195,6 @@ public final class BuilderJob extends SavedData {
             r.chunks(b.x - SEG * 2, b.x + AHEAD + SEG, -1, r.span(), (cx, cz) -> force(lvl, cx, cz, false));
             b.phase = 3;
             broadcast(s, "The " + b.side() + " is finished: platform " + b.num + " to " + b.endName + ".", ChatFormatting.GREEN);
-            if (branchesDone()) broadcast(s, "All " + trackCount() + " platforms are ready - press Start for " + trackCount() + " trains.", ChatFormatting.GREEN);
         }
         setDirty();
     }
@@ -1114,7 +1203,7 @@ public final class BuilderJob extends SavedData {
         int len = trainLen(), sx = stationX();
         for (int k = 0; k < TRACKS; k++) {
             int dv = DZ * k;
-            Placer.runLines(s, lvl, f, java.util.List.of("execute positioned ~0 ~1 ~4 run kill @e[type=create:super_glue,dx=" + len + ",dy=4,dz=5]"), 0, 0, dv);
+            Placer.runLines(s, lvl, f, java.util.List.of("execute positioned ~0 ~1 ~4 run kill @e[type=create:super_glue,dx=" + len + ",dy=5,dz=5]"), 0, 0, dv);
             Placer.run(s, lvl, f, "car_rear", 0, 0, dv);
             for (int i = 0; i < cars - 2; i++) Placer.run(s, lvl, f, "car_mid", REAR_LEN + MID_LEN * i, 0, dv);
             Placer.run(s, lvl, f, "car_front", REAR_LEN + MID_LEN * (cars - 2), 0, dv);
@@ -1133,7 +1222,7 @@ public final class BuilderJob extends SavedData {
         };
         for (String[] sw : swap) {
             String from = sw[0].contains(":") ? sw[0] : "minecraft:" + sw[0], to = sw[1].contains(":") ? sw[1] : "minecraft:" + sw[1];
-            Placer.runLines(s, lvl, f, java.util.List.of("fill ~0 ~1 ~" + (4 + dz) + " ~" + (len - 1) + " ~4 ~" + (8 + dz) + " " + to + " replace " + from), 0, 0, 0);
+            Placer.runLines(s, lvl, f, java.util.List.of("fill ~0 ~1 ~" + (4 + dz) + " ~" + (len - 1) + " ~5 ~" + (8 + dz) + " " + to + " replace " + from), 0, 0, 0);
         }
     }
 
@@ -1222,7 +1311,7 @@ public final class BuilderJob extends SavedData {
         int[] box = route.cornerBox(corner);
         Frame fa = route.frame(corner);
         boolean[] ok = {true};
-        fa.chunks(box[0] + cornerCol - 1, Math.min(box[1], box[0] + cornerCol + Corner.COLS) + 1, box[2] - 1, box[3] + 1, (cx, cz) -> { force(lvl, cx, cz, true); if (!lvl.hasChunk(cx, cz)) ok[0] = false; });
+        fa.chunks(box[0] + cornerCol - 1, Math.min(box[1], box[0] + cornerCol + Corner.COLS) + 1, box[2] - 1, box[3] + 1, (cx, cz) -> { force(lvl, cx, cz, true); if (!ready(lvl, cx, cz)) ok[0] = false; });
         if (!ok[0]) { stalled = true; return; }
         if (!Corner.build(lvl, route, corner, cornerCol, false)) { cornerCol += Corner.COLS; setDirty(); return; }
         // corner done: first straight piece after it, then bend the tracks into it
@@ -1296,6 +1385,7 @@ public final class BuilderJob extends SavedData {
         tag.putBoolean("V3", true);
         tag.putBoolean("Autopilot", autopilot);
         tag.putBoolean("Halted", halted);
+        tag.putBoolean("NightParked", nightParked);
         tag.putLongArray("TempForced", tempForced.keySet().stream().mapToLong(Long::longValue).toArray());   // released again after a restart
         tag.putBoolean("RebuildAfter", rebuildAfter); tag.putInt("RebuildDir", rebuildDir);
         CompoundTag sk = new CompoundTag();
@@ -1372,6 +1462,7 @@ public final class BuilderJob extends SavedData {
         }
         j.autopilot = tag.getBoolean("Autopilot");
         j.halted = tag.getBoolean("Halted");
+        j.nightParked = tag.getBoolean("NightParked");
         for (long c : tag.getLongArray("TempForced")) j.tempForced.put(c, 0);
         j.rebuildAfter = tag.getBoolean("RebuildAfter"); j.rebuildDir = tag.getInt("RebuildDir");
         j.clearX = tag.getInt("ClearX"); j.clearEnd = tag.getInt("ClearEnd"); j.clearing = tag.getBoolean("Clearing");

@@ -42,10 +42,10 @@ public final class MaglevCommands {
                                 })))
                 .then(Commands.literal("toggle").requires(OP)
                         .then(Commands.argument("option", com.mojang.brigadier.arguments.StringArgumentType.word())
-                                .suggests((c, b) -> net.minecraft.commands.SharedSuggestionProvider.suggest(java.util.List.of("sounds", "autoseat", "screens", "protect", "lite"), b))
+                                .suggests((c, b) -> net.minecraft.commands.SharedSuggestionProvider.suggest(java.util.List.of("sounds", "autoseat", "screens", "protect", "lite", "night"), b))
                                 .executes(c -> {
                                     String o = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "option").toLowerCase();
-                                    var val = switch (o) { case "sounds" -> MaglevConfig.SOUNDS; case "autoseat" -> MaglevConfig.AUTOSEAT; case "screens" -> MaglevConfig.SCREENS; case "protect" -> MaglevConfig.PROTECT; case "lite" -> MaglevConfig.LITE; default -> null; };
+                                    var val = switch (o) { case "sounds" -> MaglevConfig.SOUNDS; case "autoseat" -> MaglevConfig.AUTOSEAT; case "screens" -> MaglevConfig.SCREENS; case "protect" -> MaglevConfig.PROTECT; case "lite" -> MaglevConfig.LITE; case "night" -> MaglevConfig.NIGHT; default -> null; };
                                     if (val == null) { c.getSource().sendFailure(Component.literal("Options: sounds, autoseat, screens, protect, lite")); return 0; }
                                     val.set(!val.get()); MaglevConfig.SPEC.save();
                                     boolean now = val.get();
