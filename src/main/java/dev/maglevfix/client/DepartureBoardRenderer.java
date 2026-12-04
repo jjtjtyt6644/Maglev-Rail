@@ -65,7 +65,7 @@ public class DepartureBoardRenderer implements BlockEntityRenderer<DepartureBoar
             if (c.length < 4) continue;
             float y = y0 + 16 + i * rowH;
             boolean express = c[0].equalsIgnoreCase("express");
-            int kindCol = express ? 0xFFFF6B6B : 0xFF6EF0A8;
+            int kindCol = express ? 0xFFFF6B6B : c[0].equalsIgnoreCase("branch") ? 0xFFC3A8FF : 0xFF6EF0A8;
             boolean now = c[3].startsWith("boarding") || c[3].equals("arriving");
             int dueCol = now ? 0xFFFFE14D : c[3].equals("-") || c[3].equals("no service") ? 0xFF5C6373 : 0xFFFFB347;
             if (big) {

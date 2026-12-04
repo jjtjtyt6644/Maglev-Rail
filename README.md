@@ -26,7 +26,7 @@
 
 Stand somewhere, press **N**, click **Build here**. A few minutes later you have a working maglev network:
 
-- **Maglev Interchange** - the first station has **5 platforms**: 3 main-line tracks straight ahead (Local, Express, Local) plus branches curving **left and right**, each with its own stations and terminus. Pick **3 to 16 trains**: every extra train adds another branch, laid side by side with the main tracks (10+ trains need a strong PC/server).
+- **Maglev Interchange** - the first station has 3 main-line tracks straight ahead plus branches curving **left and right**, each with its own stations and terminus. Up to **16 trains**, and **you choose the service**: local or express on each main-line platform, how many branches go left and how many right, where they split off the main line and how many stations each branch gets (10+ trains need a strong PC/server).
 - **Floating bullet trains** of **2-8 cars**, styled after Japan's L0 Series: long nose, big windows, walk-through gangways, seats and doors that open at every stop.
 - **Fast building**: all trains appear at the interchange right away, several lines are laid at once, and the builder slows itself down whenever the server gets busy. The **Build** tab shows a checklist of what's being built now (main line, each branch, km and stations) with time left.
 - An **elevated guideway** with magnet coils, glowing guide strips and piers, laid piece by piece across any terrain (it survives restarts).
@@ -51,9 +51,23 @@ The **Build** tab opens on **Edit your line** once a line exists:
 
 Rename any station in the **Stations** tab; speed and stop time are in **Settings**. Running trains pick up every change.
 
+## Choose your services
+
+The **Build** tab has a **Services** card with a live diagram of your plan:
+
+| | |
+|---|---|
+| **Main line** P1 / P2 / P3 | Click to switch each platform between **Local** (stops everywhere) and **Express** (skips every other station) |
+| **Branches left / right** | 0-13 branches on each side (16 trains in all) |
+| **Branches split after** | How far from the interchange the branches run beside the main line before they bend away |
+| **Stations per branch** | 2-24 stations on every branch (the branch grows to fit them) |
+| **Branch length** | Automatic (about 3/4 of the main line) or any length in km |
+
+**Preview route** shows the branches too (sparks), and in the **Trains** tab you can click any station to make a train - branch trains included - stop there or pass through.
+
 ## Plan a line
 
-Before building (or before a Rebuild) set: **length** (any), **stations** (any number - the line grows to fit), **train cars**, **direction** (east/south/west/north or the way you face), **curves** (left/right bends between stations) and **trains** (3-16: 3 main-line trains plus one branch per extra train). Name every station, then **Preview route** draws the whole line as glowing particles and checks the terrain.
+Before building (or before a Rebuild) set: **length** (any), **stations** (any number - the line grows to fit), **train cars**, **direction** (east/south/west/north or the way you face), **curves** (left/right bends between stations) and the **services** above. Name every station, then **Preview route** draws the whole line as glowing particles and checks the terrain.
 
 ## For passengers
 
@@ -88,6 +102,9 @@ Operators only (permission level 2), except `/maglev`, `/maglev phone` and `/mag
 | `/maglev check` | Repair the line (stand next to the track) |
 | `/maglev rename <n> <name>` | Rename station number *n* |
 | `/maglev plan km\|stations\|cars\|dir\|curves\|branches\|trains\|name\|preview` | Plan the next line |
+| `/maglev plan express <1-3> true\|false` | Make a main-line platform express or local |
+| `/maglev plan left\|right <n>` | Branches on each side |
+| `/maglev plan split <metres>` / `branchstops <n>` / `branchkm <km, 0 = auto>` | Where branches split off, their stations and length |
 | `/maglev schedule <platform> <station> stop\|skip` | Make a train stop at / skip a station |
 | `/maglev speed\|manualspeed\|accel\|wait` | Settings |
 | `/maglev phone` / `alert <station>` | Journey planner / stop alert (everyone) |

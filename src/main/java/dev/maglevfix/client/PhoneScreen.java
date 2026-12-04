@@ -46,6 +46,15 @@ public class PhoneScreen extends Screen {
     private float k = 1f, slide;
     private int clipTop = Integer.MIN_VALUE, clipBot = Integer.MAX_VALUE;
 
+    /** when the data came in: every time on the phone counts down live between the 2-second refreshes */
+    private long dataAt = System.currentTimeMillis();
+
+    /** seconds 'key' of a departure / route, minus the time since the data arrived (never below 0) */
+    private long live(JsonObject r, String key) {
+        if (!r.has(key)) return 0;
+        return Math.max(0, r.get(key).getAsLong() - (System.currentTimeMillis() - dataAt) / 1000);
+    }
+
     public PhoneScreen(String json) {
         super(Component.literal("Maglev Phone"));
         d = JsonParser.parseString(json).getAsJsonObject();
@@ -55,11 +64,12 @@ public class PhoneScreen extends Screen {
 
     public void update(String json) {
         d = JsonParser.parseString(json).getAsJsonObject();
+        dataAt = System.currentTimeMillis();
         // notification: a train is about to leave the station you're at
         JsonArray deps = arr(d, "departures");
         if (!deps.isEmpty()) {
             JsonObject r = deps.get(0).getAsJsonObject();
-            long in = r.get("in").getAsLong();
+            long in = live(r, "in");
             boolean boarding = r.has("boarding") && r.get("boarding").getAsBoolean();
             String key = r.get("platform").getAsInt() + r.get("dest").getAsString() + (boarding ? "b" : "a");
             if ((boarding || in <= 45) && !key.equals(bannerKey)) {
@@ -411,7 +421,7 @@ public class PhoneScreen extends Screen {
 
     private String depLine(JsonObject r) {
         boolean b = r.has("boarding") && r.get("boarding").getAsBoolean();
-        return "P" + r.get("platform").getAsInt() + " to " + r.get("dest").getAsString() + "  ·  " + (b ? "boarding, leaves " + secs(r.get("in").getAsLong()) : "in " + secs(r.get("in").getAsLong()));
+        return "P" + r.get("platform").getAsInt() + " to " + r.get("dest").getAsString() + "  ·  " + (b ? "boarding, leaves " + secs(live(r, "in")) : "in " + secs(live(r, "in")));
     }
 
     private void home(GuiGraphics g, int mx, int my, int sx, int top, int sw, int bot) {
@@ -493,7 +503,7 @@ public class PhoneScreen extends Screen {
             for (JsonElement e : deps) {
                 JsonObject r = e.getAsJsonObject();
                 boolean b = r.has("boarding") && r.get("boarding").getAsBoolean();
-                long in = r.get("in").getAsLong();
+                long in = live(r, "in");
                 rr(g, x, y, w, 28, 8, b ? 0xF0143A26 : CARD);
                 pill(g, x + 5, y + 8, r.get("platform").getAsInt(), r.get("kind").getAsString());
                 String due = b ? "leaves " + Math.max(0, in) / 60 + ":" + String.format("%02d", Math.max(0, in) % 60) : in < 20 ? "arriving" : "in " + clock(in);
@@ -502,7 +512,7 @@ public class PhoneScreen extends Screen {
                 text(g, b ? "Boarding now on platform " + r.get("platform").getAsInt() : r.get("kind").getAsString() + " · platform " + r.get("platform").getAsInt(), x + 28, y + 16, b ? OK : DIM);
                 y += 31;
             }
-            return para(g, "Times update every 2 s and get better after each trip.", x, y + 2, w, DIM);
+            return para(g, "Times count down live and get better after each trip.", x, y + 2, w, DIM);
         }
         Fit.text(g, font, "Where to?  Tap one to set a stop alert", x, y, w, MUTED);
         y += 12;
@@ -515,13 +525,13 @@ public class PhoneScreen extends Screen {
             boolean in = mx >= x && my >= y && mx < x + w && my < y + h;
             rr(g, x, y, w, h, 8, open || in ? CARD_HI : CARD);
             String to = r.get("to").getAsString();
-            String t = has ? "arrive " + clock(r.get("arrives").getAsLong()) : running() ? "-" : "no trains";
+            String t = has ? "arrive " + clock(live(r, "arrives")) : running() ? "-" : "no trains";
             Fit.text(g, font, "→ " + to, x + 6, y + 5, w - 18 - font.width(t), TEXT);
             right(g, t, x + w - 6, y + 5, has ? TEXT : DIM);
             final int idx = i;
             click(x, y, w, h, () -> sel = sel == idx ? -1 : idx);
             if (has) {   // always say how: which platform / train, when it leaves, how long
-                long leaves = r.get("leaves").getAsLong(), ride = r.get("arrives").getAsLong() - leaves;
+                long leaves = live(r, "leaves"), ride = live(r, "arrives") - leaves;
                 pill(g, x + 6, y + 17, r.get("platform").getAsInt(), r.get("kind").getAsString());
                 Fit.text(g, font, r.get("kind").getAsString() + " · leaves " + (leaves < 20 ? "now" : "in " + clock(leaves)) + " · " + Math.max(1, Math.round(ride / 60.0)) + " min ride",
                         x + 28, y + 19, w - 34, leaves < 60 ? WARN : MUTED);
@@ -568,7 +578,8 @@ public class PhoneScreen extends Screen {
             JsonObject t = e.getAsJsonObject();
             int ty = (int) py.applyAsDouble(t.get("u").getAsDouble());
             int p = t.get("platform").getAsInt();
-            int col = p == 2 ? EXP : t.get("v").getAsDouble() < 1 ? OK : ACCENT;
+            boolean ex = t.has("kind") ? t.get("kind").getAsString().equalsIgnoreCase("express") : p == 2;
+            int col = ex ? EXP : t.get("v").getAsDouble() < 1 ? OK : ACCENT;
             int tx = x + w - 30 + (p - 1) * 9;
             rr(g, tx, ty - 4, 8, 8, 3, col);
             double dir = t.get("dir").getAsDouble();

@@ -23,7 +23,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  * and "preview" draws the route with glowing placeholder particles + a light column at every station spot.
  */
 public final class Planner {
-    private record Preview(ServerPlayer player, Route route, int until) {}
+    private record Preview(ServerPlayer player, Route route, List<Route> branches, int until) {}
     private static final List<Preview> previews = new ArrayList<>();
 
     private Planner() {}
@@ -56,7 +56,7 @@ public final class Planner {
                     j.setDirty();
                     return report(c.getSource());
                 })))
-                .then(Commands.literal("name").then(Commands.argument("index", IntegerArgumentType.integer(1, 12))
+                .then(Commands.literal("name").then(Commands.argument("index", IntegerArgumentType.integer(1, BuilderJob.MAX_STATIONS))
                         .then(Commands.argument("name", StringArgumentType.greedyString()).executes(c -> {
                             BuilderJob j = BuilderJob.of(c.getSource().getServer());
                             j.fixPlan();
@@ -88,16 +88,48 @@ public final class Planner {
                 })))
                 .then(Commands.literal("trains").then(Commands.argument("count", IntegerArgumentType.integer(3, BuilderJob.MAX_TRAINS)).executes(c -> {
                     BuilderJob j = BuilderJob.of(c.getSource().getServer());
-                    j.planTrains = IntegerArgumentType.getInteger(c, "count");
-                    j.planBranches = j.planTrains > 3;
+                    j.setTrains(IntegerArgumentType.getInteger(c, "count"));   // branches shared out left / right
                     j.setDirty();
                     return report(c.getSource());
                 })))
                 .then(Commands.literal("branches").then(Commands.argument("on", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(c -> {
                     BuilderJob j = BuilderJob.of(c.getSource().getServer());
-                    j.planBranches = com.mojang.brigadier.arguments.BoolArgumentType.getBool(c, "on");
-                    j.planTrains = j.planBranches ? Math.max(5, j.planTrains) : 3;
+                    boolean on = com.mojang.brigadier.arguments.BoolArgumentType.getBool(c, "on");
+                    if (!on) { j.planLeft = 0; j.planRight = 0; }
+                    else if (j.planLeft + j.planRight == 0) { j.planLeft = 1; j.planRight = 1; }
+                    j.fixServices();
                     j.setDirty();
+                    return report(c.getSource());
+                })))
+                // ---- the service plan: local / express per main platform, branches per side, where they split, their stops
+                .then(Commands.literal("express").then(Commands.argument("platform", IntegerArgumentType.integer(1, BuilderJob.TRACKS))
+                        .then(Commands.argument("on", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(c -> {
+                            BuilderJob j = BuilderJob.of(c.getSource().getServer());
+                            int bit = 1 << (IntegerArgumentType.getInteger(c, "platform") - 1);
+                            if (com.mojang.brigadier.arguments.BoolArgumentType.getBool(c, "on")) j.planExpress |= bit; else j.planExpress &= ~bit;
+                            j.fixServices(); j.setDirty();
+                            return report(c.getSource());
+                        }))))
+                .then(Commands.literal("left").then(Commands.argument("count", IntegerArgumentType.integer(0, BuilderJob.MAX_TRAINS - BuilderJob.TRACKS)).executes(c -> sides(c.getSource(), IntegerArgumentType.getInteger(c, "count"), -1))))
+                .then(Commands.literal("right").then(Commands.argument("count", IntegerArgumentType.integer(0, BuilderJob.MAX_TRAINS - BuilderJob.TRACKS)).executes(c -> sides(c.getSource(), -1, IntegerArgumentType.getInteger(c, "count")))))
+                .then(Commands.literal("split").then(Commands.argument("metres", IntegerArgumentType.integer(BuilderJob.BRANCH_TURN, BuilderJob.MAX_SPLIT)).executes(c -> {
+                    BuilderJob j = BuilderJob.of(c.getSource().getServer());
+                    j.planSplit = IntegerArgumentType.getInteger(c, "metres");
+                    j.fixServices(); j.setDirty();
+                    return report(c.getSource());
+                })))
+                .then(Commands.literal("branchstops").then(Commands.argument("count", IntegerArgumentType.integer(2, BuilderJob.MAX_BRANCH_STOPS)).executes(c -> {
+                    BuilderJob j = BuilderJob.of(c.getSource().getServer());
+                    j.planBranchStops = IntegerArgumentType.getInteger(c, "count");
+                    j.fixServices(); j.setDirty();
+                    return report(c.getSource());
+                })))
+                .then(Commands.literal("branchkm").then(Commands.argument("km", IntegerArgumentType.integer(0, BuilderJob.MAX_KM)).executes(c -> {
+                    BuilderJob j = BuilderJob.of(c.getSource().getServer());
+                    int km = IntegerArgumentType.getInteger(c, "km");
+                    if (km > MaglevConfig.MAX_KM.get()) { c.getSource().sendFailure(Component.literal("This server allows lines up to " + MaglevConfig.MAX_KM.get() + " km.")); return 0; }
+                    j.planBranchKm = km;   // 0 = automatic (about 3/4 of the main line)
+                    j.fixServices(); j.setDirty();
                     return report(c.getSource());
                 })))
                 .then(Commands.literal("curves").then(Commands.argument("on", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(c -> {
@@ -110,6 +142,27 @@ public final class Planner {
                 .executes(c -> report(c.getSource()));
     }
 
+    /** set the branches on the left and/or right (-1 = leave that side alone); 3 main + branches stay within 16 trains */
+    private static int sides(CommandSourceStack src, int left, int right) {
+        BuilderJob j = BuilderJob.of(src.getServer());
+        int l = left >= 0 ? left : j.planLeft, r = right >= 0 ? right : j.planRight;
+        if (BuilderJob.TRACKS + l + r > BuilderJob.MAX_TRAINS) {
+            src.sendFailure(Component.literal("Up to " + (BuilderJob.MAX_TRAINS - BuilderJob.TRACKS) + " branches in all (16 trains) - take one off the other side first."));
+            return 0;
+        }
+        j.planLeft = l; j.planRight = r;
+        j.fixServices(); j.setDirty();
+        return report(src);
+    }
+
+    /** "2 local + 1 express + 3 branches (2 left, 1 right)" */
+    static String services(BuilderJob j) {
+        int ex = Integer.bitCount(j.planExpress & 0b111), loc = BuilderJob.TRACKS - ex, br = j.planLeft + j.planRight;
+        return (loc > 0 ? loc + " local" : "") + (loc > 0 && ex > 0 ? " + " : "") + (ex > 0 ? ex + " express" : "")
+                + (br > 0 ? " + " + br + " branch" + (br == 1 ? "" : "es") + " (" + j.planLeft + " left, " + j.planRight + " right, splitting off after "
+                + j.planSplit + " m, " + j.planBranchStops + " stations each)" : "");
+    }
+
     private static int report(CommandSourceStack src) {
         BuilderJob j = BuilderJob.of(src.getServer());
         j.fixPlan();
@@ -117,7 +170,7 @@ public final class Planner {
         if (err != null) { src.sendFailure(Component.literal(err)); return 0; }
         String way = j.planDir < 0 ? "the way you face" : Frame.NAMES[j.planDir];
         src.sendSuccess(() -> Component.literal("Plan: " + j.planKm + " km " + way + (j.planCurves ? " curving left/right" : " dead straight") + ", " + j.planCars + "-car trains, "
-                + j.planTrains + " trains (3 main" + (j.planTrains > 3 ? " + " + (j.planTrains - 3) + " branch" + (j.planTrains > 4 ? "es" : "") : "") + "), " + j.planStations + " stations: " + String.join(" → ", j.planNames))
+                + j.planTrains + " trains: " + services(j) + ", " + j.planStations + " stations: " + String.join(" → ", j.planNames))
                 .withStyle(ChatFormatting.AQUA), false);
         return 1;
     }
@@ -141,8 +194,14 @@ public final class Planner {
         BlockPos origin = BlockPos.containing(src.getPosition());
         int dir = j.planDir >= 0 ? j.planDir : Frame.fromDirection(p.getDirection());
         Route fr = j.plannedRoute(origin.getX(), origin.getY(), origin.getZ(), dir);
+        List<Route> brs = new ArrayList<>();   // the branches too: where they split off and which way they curve
+        for (BuilderJob.Branch b : j.plannedBranches()) {
+            Route br = BuilderJob.branchRoute(b, fr, dir);
+            br.turn(b.turnAt, b.turn());
+            brs.add(br);
+        }
         previews.removeIf(pv -> pv.player() == p);
-        previews.add(new Preview(p, fr, src.getServer().getTickCount() + 400));
+        previews.add(new Preview(p, fr, brs, src.getServer().getTickCount() + 400));
         // terrain check along the route (only where the world is already loaded - no generating)
         ServerLevel lvl = p.serverLevel();
         int[] geo = j.planGeometry();
@@ -162,7 +221,8 @@ public final class Planner {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < xs.length; i++) sb.append(i == 0 ? "" : "  →  ").append(j.planNames.get(i)).append(" (").append(String.format("%.1f", xs[i] / 1000.0)).append(" km)");
         p.sendSystemMessage(Component.literal("Route preview: " + String.format("%.1f", len / 1000.0) + " km " + Frame.NAMES[dir].toUpperCase()
-                + (fr.legs.size() > 1 ? " with " + (fr.legs.size() - 1) + " curves" : "") + " from here (glowing line + light columns = stations, 20 s)")
+                + (fr.legs.size() > 1 ? " with " + (fr.legs.size() - 1) + " curves" : "") + (brs.isEmpty() ? "" : ", " + brs.size() + " branch" + (brs.size() == 1 ? "" : "es") + " splitting off (sparks)")
+                + " from here (glowing line + light columns = stations, 20 s)")
                 .withStyle(ChatFormatting.AQUA));
         p.sendSystemMessage(Component.literal(sb.toString()).withStyle(ChatFormatting.WHITE));
         if (samples > 0) {
@@ -194,6 +254,13 @@ public final class Planner {
                 for (int du = Math.max(0, pu - 160); du <= Math.min(len, pu + 320); du += 4) {
                     var w = fr.point(du + 0.5, 0.6, 6 + 9 * k + 0.5);
                     lvl.sendParticles(p, ParticleTypes.END_ROD, true, w.x, w.y, w.z, 1, 0, 0, 0, 0);
+                }
+            }
+            for (Route br : pv.branches()) {   // the branches: sparks, from the interchange round their bend
+                int bu = (int) br.uvAny(p.getX(), p.getZ())[0], bend = br.legs.get(0).end, until = bend == Integer.MAX_VALUE ? len : bend + Route.ARC + 480;
+                for (int du = Math.max(0, bu - 160); du <= Math.min(until, bu + 320); du += 4) {
+                    var w = br.point(du + 0.5, 0.6, 6.5);
+                    lvl.sendParticles(p, ParticleTypes.ELECTRIC_SPARK, true, w.x, w.y, w.z, 1, 0, 0, 0, 0);
                 }
             }
             for (int i = 0; i < xs.length; i++) {

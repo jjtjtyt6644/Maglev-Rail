@@ -10,7 +10,7 @@ displayName="Maglev Rail"
 logoFile="maglevfix_logo.png"
 authors="jjtjtyt6644"
 displayURL="https://github.com/jjtjtyt6644/Maglev-Rail"
-description='''A Create addon that builds whole maglev railway networks: a 5-platform interchange, floating 2-8 car bullet trains, elevated guideway, autopilot, departure boards and the Maglev Phone journey planner.
+description='''A Create addon that builds whole maglev railway networks: an interchange with the local, express and branch services you choose, floating 2-8 car bullet trains, elevated guideway, autopilot, departure boards and the Maglev Phone journey planner.
 
 Press N (or /maglev) to plan, build and edit your line.'''
 

@@ -46,7 +46,7 @@ public final class MaglevCommands {
                                 .executes(c -> {
                                     String o = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "option").toLowerCase();
                                     var val = switch (o) { case "sounds" -> MaglevConfig.SOUNDS; case "autoseat" -> MaglevConfig.AUTOSEAT; case "screens" -> MaglevConfig.SCREENS; case "protect" -> MaglevConfig.PROTECT; case "lite" -> MaglevConfig.LITE; case "night" -> MaglevConfig.NIGHT; default -> null; };
-                                    if (val == null) { c.getSource().sendFailure(Component.literal("Options: sounds, autoseat, screens, protect, lite")); return 0; }
+                                    if (val == null) { c.getSource().sendFailure(Component.literal("Options: sounds, autoseat, screens, protect, lite, night")); return 0; }
                                     val.set(!val.get()); MaglevConfig.SPEC.save();
                                     boolean now = val.get();
                                     c.getSource().sendSuccess(() -> Component.literal(o + " " + (now ? "ON" : "OFF")).withStyle(ChatFormatting.AQUA), true);

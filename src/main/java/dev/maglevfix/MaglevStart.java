@@ -86,8 +86,13 @@ public final class MaglevStart {
         int half = (int) (Math.abs(j.su(m.get(m.size() - 1)) - j.su(m.get(0))) / v + (m.size() - 1) * MaglevConfig.STATION_WAIT.get());
         BuilderJob.setAutopilot(src.getServer(), true);
         int n = ok;
-        src.sendSuccess(() -> Component.literal(n + " train" + (n == 1 ? "" : "s") + " running! Platform 1 local, platform 2 express"
-                + ", platform 3 local runs the opposite way" + (j.trackCount() > 5 ? ", platforms 4-" + j.trackCount() + " run the branches." : j.trackCount() > 3 ? ", platforms 4 and 5 run the left and right branches." : ".")).withStyle(ChatFormatting.GREEN), true);
+        StringBuilder what = new StringBuilder();   // "platform 1 local, platform 2 express, platform 3 local (the other way round)"
+        for (int k = 0; k < BuilderJob.TRACKS && k < j.trackCount(); k++)
+            what.append(k == 0 ? "" : ", ").append("platform ").append(k + 1).append(' ').append(j.kind(k).toLowerCase()).append(k == 2 ? " (runs the other way round)" : "");
+        int brs = j.trackCount() - BuilderJob.TRACKS;
+        if (brs > 0) what.append(brs == 1 ? ", platform 4 runs the branch" : ", platforms 4-" + j.trackCount() + " run the " + brs + " branches");
+        src.sendSuccess(() -> Component.literal(n + " train" + (n == 1 ? "" : "s") + " running! " + Character.toUpperCase(what.charAt(0)) + what.substring(1) + ".")
+                .withStyle(ChatFormatting.GREEN), true);
         return 1;
     }
 

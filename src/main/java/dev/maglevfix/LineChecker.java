@@ -96,12 +96,8 @@ public final class LineChecker {
     }
 
     private void repair(int from, int to) {
-        // re-run the guideway piece builder at the hole, in the line's own direction
-        for (int su = from; su <= to; su += 32) {
-            r.chunks(su - 2, su + 34, -2, BuilderJob.DZ * BuilderJob.TRACKS + 4, (cx, cz) -> level.getChunk(cx, cz));
-            job.keepLoaded(level, r, su - 2, su + 34, BuilderJob.DZ * BuilderJob.TRACKS + 4, 200, src.getServer());   // so Create links the new track up
-            job.place(src.getServer(), level, "segment", su, 0, 0);
-        }
+        // re-run the builder's pieces at the hole, in the line's own direction (platforms and stations included)
+        job.repair(src.getServer(), level, from, to);
         repaired++;
     }
 

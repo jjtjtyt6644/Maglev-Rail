@@ -88,7 +88,7 @@ public final class Announcer {
     private static MethodHandle getCarriage, carriageTrain, currentStation, navigation, destination, distance, name, speed,
             runtime, getSchedule, paused, currentEntry, state, condContext, getContraption, getBlocks, getSeats, getSeatMapping,
             addSitting, toGlobal, toLocal, railwaysGetter, trainsGetter, graphGetter, getPoints, bePos;
-    private static MethodHandle predTicks, ticksInTransit;
+    private static MethodHandle predTicks, ticksInTransit, carriagesGetter, leadingPoint, pointPos;
     private static Object stationType;
 
     private Announcer() {}
@@ -138,6 +138,10 @@ public final class Announcer {
         getPoints = pub.findVirtual(graphCls, "getPoints", MethodType.methodType(Collection.class, ept));
         bePos = pub.findGetter(Class.forName(P + "content.trains.signal.SingleBlockEntityEdgePoint"), "blockEntityPos", BlockPos.class);
         stationType = pub.findStaticGetter(ept, "STATION", ept).invoke();
+        Class<?> tp = Class.forName(P + "content.trains.entity.TravellingPoint");
+        carriagesGetter = pub.findGetter(trainCls, "carriages", List.class);
+        leadingPoint = pub.findVirtual(carriageCls, "getLeadingPoint", MethodType.methodType(tp));
+        pointPos = pub.findVirtual(tp, "getPosition", MethodType.methodType(Vec3.class, graphCls));
     }
 
     public static void tick(ServerTickEvent.Post e) {
@@ -197,9 +201,11 @@ public final class Announcer {
             String next = dest != null ? disp(name.invoke(dest)) : "Maglev";
             String sub = kmh;
             if (dest != null) {
-                double top = Math.max(5, MaglevConfig.TOP_SPEED.get());
-                int eta = (int) Math.round((double) distance.invoke(navigation.invoke(train)) / Math.max(v, top * 0.5));
-                sub = "Arriving in " + clock(eta) + "   ·   " + kmh;
+                double top = Math.max(5, MaglevConfig.TOP_SPEED.get()), acc = Math.max(1, MaglevConfig.ACCELERATION.get());
+                double eta = runTime((double) distance.invoke(navigation.invoke(train)), v, top, acc);
+                List<Stop> mine = server != null ? stopsOf(server, train) : null;   // the same time the boards show
+                if (mine != null && !mine.isEmpty() && !mine.get(0).boarding() && disp(mine.get(0).createName()).equals(next)) eta = mine.get(0).at();
+                sub = "Arriving in " + clock((int) Math.round(eta)) + "   ·   " + kmh;
             }
             show(p, new ScreenPayload("NEXT STOP" + tag, next, sub, "⚠ Please remain seated while moving", 0),
                     Component.literal("▶ Next stop: ").withStyle(ChatFormatting.GRAY)
@@ -263,7 +269,21 @@ public final class Announcer {
     /** What a platform shows for 'station': eta s, towards, train present, door countdown s, where the train is now. */
     record Next(double eta, String towards, boolean present, int departIn, String where) {}
 
+    /** nextTrain is asked for by every board, platform screen and window: shared for a few ticks */
+    private static final Map<String, Object[]> nextCache = new HashMap<>();
+
     static Next nextTrain(MinecraftServer s, int track, String baseName) throws Throwable {
+        int now = s.getTickCount();
+        String key = track + "|" + baseName;
+        Object[] c = nextCache.get(key);
+        if (c != null && now - (int) c[0] >= 0 && now - (int) c[0] < (MaglevConfig.LITE.get() ? 20 : 5)) return (Next) c[1];
+        Next n = computeNext(s, track, baseName);
+        if (nextCache.size() > 4096) nextCache.clear();
+        nextCache.put(key, new Object[]{now, n});
+        return n;
+    }
+
+    private static Next computeNext(MinecraftServer s, int track, String baseName) throws Throwable {
         init();
         BuilderJob j = BuilderJob.of(s);
         List<BuilderJob.Station> mains = j.mains(track);
@@ -293,7 +313,7 @@ public final class Announcer {
                 double dist = (double) distance.invoke(navigation.invoke(t));
                 Object dest = destination.invoke(navigation.invoke(t));
                 where = "heading to " + disp(dest != null ? name.invoke(dest) : order.get(entry)) + ", " + km(dist) + " to go";
-                time = dist / v + v / acc / 2;
+                time = runTime(dist, Math.abs((double) speed.invoke(t)) * 20, v, acc);
                 if (order.get(entry).equals(station)) {
                     if (best == null || time < best.eta) best = new Next(time, disp(order.get((entry + 1) % n)), false, -1, where);
                     continue;
@@ -304,7 +324,7 @@ public final class Announcer {
             }
             for (int k = entry + 1; k <= entry + n; k++) {
                 String from = order.get((k - 1) % n), to = order.get(k % n);
-                time += wait + Math.abs(xs.getOrDefault(to, 0) - xs.getOrDefault(from, 0)) / v + v / acc;
+                time += wait + travel(j, track, xs.getOrDefault(from, 0), xs.getOrDefault(to, 0));
                 if (to.equals(station)) {
                     if (best == null || time < best.eta) best = new Next(time, disp(order.get((k + 1) % n)), false, -1, where);
                     break;
@@ -333,7 +353,7 @@ public final class Announcer {
         }
         if (at == null) { chimed.remove(p.getUUID()); return; }
         Next next = nextTrain(s, at.track, at.name);
-        String kind = BuilderJob.KIND[Math.min(at.track, BuilderJob.KIND.length - 1)].toUpperCase();
+        String kind = j.kind(at.track).toUpperCase();
         String head = "PLATFORM " + (at.track + 1) + " · " + kind + " · " + at.name.toUpperCase();
         boolean stopsHere = MaglevMenu.scheduleOrder(j, at.track).contains(at.createName());
         if (next == null && j.nightParked) {   // night break
@@ -342,8 +362,14 @@ public final class Announcer {
             return;
         }
         if (next == null) {
-            show(p, new ScreenPayload(head, stopsHere ? "No train running" : "Express doesn't stop here",
-                            stopsHere ? "Open the Maglev menu (N) and press Start" : "Take a local train (platform 1 or 3)", "", 2),
+            String other = "";   // which platforms here DO stop (so people know where to go)
+            for (int k = 0; k < j.trackCount(); k++) {
+                BuilderJob.Station o = k == at.track ? null : j.stationOn(k, at.name);
+                if (o != null && MaglevMenu.scheduleOrder(j, k).contains(o.createName())) other += (other.isEmpty() ? "" : ", ") + (k + 1);
+            }
+            show(p, new ScreenPayload(head, stopsHere ? "No train running" : j.kind(at.track) + " doesn't stop here",
+                            stopsHere ? "Open the Maglev menu (N) and press Start"
+                                    : other.isEmpty() ? "No train stops here right now" : "Take a train from platform " + other, "", 2),
                     Component.literal("▣ " + at.name + "  ·  no train running").withStyle(ChatFormatting.GRAY));
             return;
         }
@@ -379,14 +405,9 @@ public final class Announcer {
         init();
         List<double[]> out = new java.util.ArrayList<>();
         BuilderJob j = BuilderJob.of(s);
-        List<BlockPos> wests = new java.util.ArrayList<>();
-        for (int k = 0; k < j.trackCount(); k++) if (!j.mains(k).isEmpty()) wests.add(j.mains(k).get(0).pos());
-        Class<?> carriageCls = Class.forName(P + "content.trains.entity.Carriage");
-        Class<?> tp = Class.forName(P + "content.trains.entity.TravellingPoint");
-        Class<?> graphCls = Class.forName(P + "content.trains.graph.TrackGraph");
-        MethodHandle carriages = MethodHandles.publicLookup().findGetter(trainCls, "carriages", List.class);
-        MethodHandle lead = MethodHandles.publicLookup().findVirtual(carriageCls, "getLeadingPoint", MethodType.methodType(tp));
-        MethodHandle pos = MethodHandles.publicLookup().findVirtual(tp, "getPosition", MethodType.methodType(Vec3.class, graphCls));
+        List<BlockPos> wests = new java.util.ArrayList<>();   // (index = platform: an empty platform keeps its place)
+        for (int k = 0; k < j.trackCount(); k++) wests.add(j.mains(k).isEmpty() ? null : j.mains(k).get(0).pos());
+        MethodHandle carriages = carriagesGetter, lead = leadingPoint, pos = pointPos;
         for (Object t : ((Map<?, ?>) trainsGetter.invoke(railwaysGetter.invoke())).values()) {
             int track = -1;
             for (int k = 0; k < wests.size(); k++) if (onLine(t, wests.get(k))) { track = k; break; }
@@ -413,19 +434,14 @@ public final class Announcer {
         BuilderJob j = BuilderJob.of(s);
         List<BlockPos> wests = new java.util.ArrayList<>();
         for (int k = 0; k < j.trackCount(); k++) wests.add(j.mains(k).isEmpty() ? null : j.mains(k).get(0).pos());
-        Class<?> carriageCls = Class.forName(P + "content.trains.entity.Carriage");
-        Class<?> tp = Class.forName(P + "content.trains.entity.TravellingPoint");
-        Class<?> graphCls = Class.forName(P + "content.trains.graph.TrackGraph");
-        MethodHandle carriages = MethodHandles.publicLookup().findGetter(trainCls, "carriages", List.class);
-        MethodHandle lead = MethodHandles.publicLookup().findVirtual(carriageCls, "getLeadingPoint", MethodType.methodType(tp));
-        MethodHandle pos = MethodHandles.publicLookup().findVirtual(tp, "getPosition", MethodType.methodType(Vec3.class, graphCls));
+        MethodHandle carriages = carriagesGetter, lead = leadingPoint, pos = pointPos;
         for (Object t : ((Map<?, ?>) trainsGetter.invoke(railwaysGetter.invoke())).values()) {
             int track = -1;
             for (int k = 0; k < wests.size(); k++) if (onLine(t, wests.get(k))) { track = k; break; }
             if (track < 0) continue;
             com.google.gson.JsonObject o = new com.google.gson.JsonObject();
             o.addProperty("platform", track + 1);
-            o.addProperty("kind", BuilderJob.KIND[Math.min(track, BuilderJob.KIND.length - 1)]);
+            o.addProperty("kind", j.kind(track));
             double v = Math.abs((double) speed.invoke(t)) * 20;
             o.addProperty("kmh", Math.round(v * 3.6));
             Object rt = runtime.invoke(t);
@@ -449,7 +465,7 @@ public final class Announcer {
             List<?> cars = (List<?>) carriages.invoke(t);
             if (!cars.isEmpty()) {
                 Vec3 a = (Vec3) pos.invoke(lead.invoke(cars.get(0)), graphGetter.invoke(t));
-                o.addProperty("km", j.uv(a.x, a.z)[0] / 1000.0);
+                o.addProperty("km", j.routeFor(track).uvAny(a.x, a.z)[0] / 1000.0);   // along its own line (branches too)
             }
             com.google.gson.JsonArray sched = new com.google.gson.JsonArray();
             List<String> order = MaglevMenu.scheduleOrder(j, track);
@@ -472,31 +488,78 @@ public final class Announcer {
         Stop(String createName, double at) { this(createName, at, false); }
     }
 
-    /** estimated seconds between two chainages: accelerate, cruise, brake, and slow down for every curve on the way */
-    static double travel(BuilderJob j, double u0, double u1) {
+    /**
+     * Seconds to run d blocks and stop, starting at speed v0: speed up (as far as there's room), cruise at vmax, brake.
+     * Short hops never reach top speed - the old "d / v + v / a" was a few seconds out there.
+     */
+    static double runTime(double d, double v0, double vmax, double a) {
+        d = Math.max(0, d);
+        vmax = Math.max(1, vmax); a = Math.max(0.1, a); v0 = Math.max(0, Math.min(v0, vmax));
+        if (d < 0.5) return 0;
+        if (v0 * v0 / (2 * a) >= d) return v0 > 0.1 ? 2 * d / v0 : 0;   // already braking for it
+        double vp = Math.sqrt((2 * a * d + v0 * v0) / 2);                // speed at the point where braking has to start
+        if (vp <= vmax) return (vp - v0) / a + vp / a;
+        double dAcc = (vmax * vmax - v0 * v0) / (2 * a), dBrk = vmax * vmax / (2 * a);
+        return (vmax - v0) / a + (d - dAcc - dBrk) / vmax + vmax / a;
+    }
+
+    /** extra seconds for the curves of platform 'track''s own route between two chainages (trains slow down in curves) */
+    static double curveTime(BuilderJob j, int track, double u0, double u1) {
         double v = Math.max(5, MaglevConfig.TOP_SPEED.get()), acc = Math.max(1, MaglevConfig.ACCELERATION.get());
-        double vt = Math.max(14, v * 0.4), d = Math.abs(u1 - u0);
-        double t = d / v + v / acc;
-        for (int i = 0; i + 1 < j.route.legs.size(); i++) {   // curves between the two
-            double c = j.route.legs.get(i).end;
+        double vt = Math.min(v, Math.max(14, v * 0.4)), t = 0;   // Create's turning top speed (CreateSpeed sets it)
+        Route r = j.routeFor(track);
+        for (int i = 0; i + 1 < r.legs.size(); i++) {
+            double c = r.legs.get(i).end;
             if (c > Math.min(u0, u1) && c < Math.max(u0, u1)) {
-                double arc = Math.PI / 2 * 55;   // ~ radius of the middle track
-                t += arc / vt - Route.ARC / v + (v - vt) / acc;
+                double arc = Math.PI / 2 * (track < BuilderJob.TRACKS ? 55 : 52);   // ~ radius of the track round the bend
+                t += Math.max(0, arc / vt - Route.ARC / v + (v - vt) / acc);
             }
         }
         return t;
     }
 
+    /** estimated seconds between two stops of a platform's train: start, cruise, brake, and slow down for every curve */
+    static double travel(BuilderJob j, int track, double u0, double u1) {
+        double v = Math.max(5, MaglevConfig.TOP_SPEED.get()), acc = Math.max(1, MaglevConfig.ACCELERATION.get());
+        return runTime(Math.abs(u1 - u0), 0, v, acc) + curveTime(j, track, u0, u1);
+    }
+
+    // ---- live times that count down steadily: every board, screen and the phone show the same, smoothed estimate
+    /** per (train, stop, nth visit): {seconds shown, server tick} */
+    private static final Map<String, double[]> shown = new HashMap<>();
+
+    /** follow a new estimate gently when it's close to what was shown (no jumping back and forth), snap when it's far off */
+    static double smooth(String key, double eta, int now) {
+        double[] p = shown.get(key);
+        if (p != null && now - p[1] >= 0 && now - p[1] < 200) {
+            double expected = p[0] - (now - p[1]) / 20.0, diff = eta - expected;
+            if (expected > 0 && Math.abs(diff) < Math.max(6, expected * 0.2)) eta = expected + diff * 0.25;
+        }
+        if (shown.size() > 8192) shown.clear();
+        shown.put(key, new double[]{eta, now});
+        return Math.max(0, eta);
+    }
+
+    /** the next stops of ONE train (same list the boards use), or null when it isn't on autopilot on this line */
+    static List<Stop> stopsOf(MinecraftServer s, Object train) throws Throwable {
+        futureStops(s);
+        return byTrain.get(train);
+    }
+    private static Map<Object, List<Stop>> byTrain = new java.util.IdentityHashMap<>();
+
     /** The next stops of every autopilot train on the line, per platform: [track] -> list of (train, stops). */
     static Map<Integer, List<List<Stop>>> futureStops(MinecraftServer s) throws Throwable {
         int now = s.getTickCount();
         if (futCache != null && now - futAt >= 0 && now - futAt < (MaglevConfig.LITE.get() ? 40 : 10)) return futCache;
-        futCache = computeFutureStops(s);
+        Map<Object, List<Stop>> trains = new java.util.IdentityHashMap<>();
+        futCache = computeFutureStops(s, trains);
+        byTrain = trains;
         futAt = now;
+        if (now % 200 == 0) shown.values().removeIf(p -> now - p[1] > 400 || now < p[1]);   // forget trains long gone
         return futCache;
     }
 
-    private static Map<Integer, List<List<Stop>>> computeFutureStops(MinecraftServer s) throws Throwable {
+    private static Map<Integer, List<List<Stop>>> computeFutureStops(MinecraftServer s, Map<Object, List<Stop>> trains) throws Throwable {
         init();
         BuilderJob j = BuilderJob.of(s);
         Map<Integer, List<List<Stop>>> out = new HashMap<>();
@@ -511,6 +574,7 @@ public final class Announcer {
             int n = order.size();
             if (n < 2) continue;
             BlockPos westPos = mains.get(0).pos();
+            final int trk = track;
             for (Object t : ((Map<?, ?>) trainsGetter.invoke(railwaysGetter.invoke())).values()) {
                 if (!onAutopilot(t) || !onLine(t, westPos)) continue;
                 Object rt = runtime.invoke(t);
@@ -522,7 +586,7 @@ public final class Announcer {
                     int idx = Math.floorMod(k, n);
                     Object p = learned != null && idx < learned.size() ? learned.get(idx) : null;
                     String from = order.get(Math.floorMod(k - 1, n)), to = order.get(idx);
-                    double est = travel(j, xs.getOrDefault(from, 0), xs.getOrDefault(to, 0));
+                    double est = travel(j, trk, xs.getOrDefault(from, 0), xs.getOrDefault(to, 0));
                     // a learned time is better - unless it's clearly off (e.g. the very first, partial trip)
                     if (p instanceof Integer ticks && ticks > 40 && ticks / 20.0 > est * 0.6 && ticks / 20.0 < est * 1.8) return ticks / 20.0;
                     return est;
@@ -539,10 +603,19 @@ public final class Announcer {
                     stops.add(new Stop(order.get(first), time, true));   // boarding now: 'at' = when it leaves
                 } else if (String.valueOf(state.invoke(rt)).equals("IN_TRANSIT")) {
                     first = entry;
-                    double dist = (double) distance.invoke(navigation.invoke(t));
-                    double whole = leg.apply(first), est = dist / v + v / acc / 2;
+                    double dist = (double) distance.invoke(navigation.invoke(t)), v0 = Math.abs((double) speed.invoke(t)) * 20;
+                    // physics from where it is and how fast it's going right now (+ its share of the curves left)
+                    String from = order.get(Math.floorMod(first - 1, n)), to = order.get(first);
+                    double legLen = Math.abs(xs.getOrDefault(to, 0) - xs.getOrDefault(from, 0));
+                    double curves = curveTime(j, track, xs.getOrDefault(from, 0), xs.getOrDefault(to, 0));
+                    double phys = runTime(dist, v0, v, acc) + curves * Math.max(0, Math.min(1, legLen > 0 ? dist / legLen : 1));
+                    double whole = leg.apply(first);
                     int inTransit = (int) ticksInTransit.invoke(rt);
-                    time = whole > 0 && inTransit > 0 ? Math.max(est * 0.5, whole - inTransit / 20.0) : est;   // learned time left, never silly
+                    double learnedLeft = whole - inTransit / 20.0;
+                    // what Create learned for this leg, minus the time already spent - but never far from the physics
+                    // (a held-up train makes the learned time go stale)
+                    time = whole > 0 && inTransit > 0 && learnedLeft > 0
+                            ? Math.max(phys * 0.8, Math.min(phys * 1.4, 0.6 * phys + 0.4 * learnedLeft)) : phys;
                     stops.add(new Stop(order.get(first), time));
                     time += wait;
                 } else { first = entry; time = wait / 2.0; stops.add(new Stop(order.get(first), time)); time += wait; }
@@ -552,6 +625,17 @@ public final class Announcer {
                     stops.add(new Stop(to, time));
                     time += wait;
                 }
+                // smooth each arrival per train (and per visit: a stop comes up again on the way back)
+                int now = s.getTickCount(), id = System.identityHashCode(t);
+                Map<String, Integer> seen = new HashMap<>();
+                for (int q = 0; q < stops.size(); q++) {
+                    Stop st = stops.get(q);
+                    if (st.boarding()) continue;   // standing there: the real door countdown
+                    int nth = seen.merge(st.createName(), 1, Integer::sum);
+                    if (q > 2 * n) break;          // far ahead: no need
+                    stops.set(q, new Stop(st.createName(), smooth(id + "|" + st.createName() + "|" + nth, st.at(), now), false));
+                }
+                trains.put(t, stops);
                 out.computeIfAbsent(track, x -> new java.util.ArrayList<>()).add(stops);
             }
         }
@@ -618,7 +702,7 @@ public final class Announcer {
                     String dest = nx >= j.su(hereSt) ? mk.get(mk.size() - 1).name : mk.get(0).name;
                     com.google.gson.JsonObject d = new com.google.gson.JsonObject();
                     d.addProperty("platform", k + 1);
-                    d.addProperty("kind", BuilderJob.KIND[Math.min(k, BuilderJob.KIND.length - 1)]);
+                    d.addProperty("kind", j.kind(k));
                     d.addProperty("dest", dest);
                     d.addProperty("in", Math.round(train.get(i).at()));
                     d.addProperty("boarding", train.get(i).boarding());   // there now; 'in' = when it leaves
@@ -662,7 +746,7 @@ public final class Announcer {
             r.addProperty("to", destName);
             if (bestK >= 0) {
                 r.addProperty("platform", bestK + 1);
-                r.addProperty("kind", BuilderJob.KIND[Math.min(bestK, BuilderJob.KIND.length - 1)]);
+                r.addProperty("kind", j.kind(bestK));
                 r.addProperty("leaves", Math.round(bestDep));
                 r.addProperty("arrives", Math.round(bestArr));
             }
@@ -690,6 +774,7 @@ public final class Announcer {
             if (t[3] >= BuilderJob.TRACKS) continue;   // the live map shows the main line; branch trains are in the Trains app
             com.google.gson.JsonObject e = new com.google.gson.JsonObject();
             e.addProperty("u", t[0]); e.addProperty("dir", t[1]); e.addProperty("v", t[2]); e.addProperty("platform", (int) t[3] + 1);
+            e.addProperty("kind", j.kind((int) t[3]));
             pos.add(e);
         }
         o.add("pos", pos);
@@ -708,7 +793,7 @@ public final class Announcer {
         for (int q = 0; q < j.trackCount() && k < 0; q++)
             if (!j.mains(q).isEmpty() && onLine(t, j.mains(q).get(0).pos())) k = q;
         if (k < 0) return null;
-        String kind = BuilderJob.KIND[Math.min(k, BuilderJob.KIND.length - 1)];
+        String kind = j.kind(k);
         String head = "P" + (k + 1) + " " + kind;
         Object rt = runtime.invoke(t);
         List<String> order = MaglevMenu.scheduleOrder(j, k);

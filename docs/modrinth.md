@@ -6,8 +6,8 @@ Stand somewhere, press **N**, click **Build here**. A few minutes later you have
 
 ## Features
 
-### 🚉 Maglev Interchange - 3 to 16 trains
-The first station has 3 main-line tracks straight ahead (Local, Express, Local) plus branches curving **left** and **right**, each with its own stations and terminus. Choose how many trains you want (3-16); every extra train adds a branch.
+### 🚉 Maglev Interchange - your services, up to 16 trains
+The first station has 3 main-line tracks straight ahead plus branches curving **left** and **right**, each with its own stations and terminus. You choose the service: **local or express** on each main-line platform, **how many branches go left and right**, **where they split off** and **how many stations** each branch gets - with a live diagram of the plan.
 
 ### 🚄 Floating bullet trains
 **2-8 cars**, styled after Japan's L0 Series: long nose, roomy cars with ceiling lights and luggage racks, a separate driver's cab, walk-through gangways, and doors that open at every stop. Up to **360 km/h**.

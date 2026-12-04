@@ -64,6 +64,21 @@ public final class MaglevData {
         return o;
     }
 
+    /** next train at a stop: "eta" as text (older clients) and "etaSec" (-1 none, 0 at the platform) for a live countdown */
+    private static void addEta(MinecraftServer s, JsonObject e, int track, String name) {
+        String eta = "-";
+        long sec = -1;
+        try {
+            Announcer.Next nx = Announcer.nextTrain(s, track, name);
+            if (nx != null) {
+                sec = nx.present() ? 0 : Math.max(1, Math.round(nx.eta()));
+                eta = nx.present() ? "train here" : "next " + sec / 60 + ":" + String.format("%02d", sec % 60);
+            }
+        } catch (Throwable ignored) { }
+        e.addProperty("eta", eta);
+        e.addProperty("etaSec", sec);
+    }
+
     static JsonObject json(MinecraftServer s) {
         BuilderJob j = BuilderJob.of(s);
         JsonObject o = new JsonObject();
@@ -98,12 +113,7 @@ public final class MaglevData {
             e.addProperty("x", s0.x); e.addProperty("y", s0.y); e.addProperty("z", s0.z);
             e.addProperty("u", j.su(s0));
             e.addProperty("named", s0.named);
-            String eta = "-";
-            try {
-                Announcer.Next nx = Announcer.nextTrain(s, 0, s0.name);
-                if (nx != null) eta = nx.present() ? "train here" : "next " + (int) Math.round(nx.eta()) / 60 + ":" + String.format("%02d", (int) Math.round(nx.eta()) % 60);
-            } catch (Throwable ignored) { }
-            e.addProperty("eta", eta);
+            addEta(s, e, 0, s0.name);
             st.add(e);
         }
         o.add("stations", st);
@@ -118,12 +128,7 @@ public final class MaglevData {
             e.addProperty("platform", s0.track + 1);
             e.addProperty("x", s0.x); e.addProperty("y", s0.y); e.addProperty("z", s0.z);
             e.addProperty("named", s0.named);
-            String eta = "-";
-            try {
-                Announcer.Next nx = Announcer.nextTrain(s, s0.track, s0.name);
-                if (nx != null) eta = nx.present() ? "train here" : "next " + (int) Math.round(nx.eta()) / 60 + ":" + String.format("%02d", (int) Math.round(nx.eta()) % 60);
-            } catch (Throwable ignored) { }
-            e.addProperty("eta", eta);
+            addEta(s, e, s0.track, s0.name);
             all.add(e);
         }
         o.add("allStops", all);
@@ -136,6 +141,9 @@ public final class MaglevData {
             bo.addProperty("platform", b.num);
             bo.addProperty("len", Math.max(b.x, BuilderJob.SECTION + b.total));
             bo.addProperty("built", b.phase >= 2 ? b.x : 0);
+            bo.addProperty("side", b.isLeft() ? "left" : "right");
+            bo.addProperty("stops", b.stops);
+            bo.addProperty("splitAt", b.turnAt);
             JsonArray bst = new JsonArray();
             for (BuilderJob.Station s0 : j.mains(b.track())) {
                 JsonObject e = new JsonObject();
@@ -168,6 +176,17 @@ public final class MaglevData {
         plan.addProperty("curves", j.planCurves);
         plan.addProperty("branches", j.planBranches);
         plan.addProperty("trains", j.planTrains);
+        // the service plan (3.8): express platforms (bit mask), branches per side, where they split off, branch stations
+        j.fixServices();
+        plan.addProperty("express", j.planExpress);
+        plan.addProperty("left", j.planLeft);
+        plan.addProperty("right", j.planRight);
+        plan.addProperty("split", j.planSplit);
+        plan.addProperty("branchStops", j.planBranchStops);
+        plan.addProperty("branchKm", j.planBranchKm);
+        plan.addProperty("maxBranches", BuilderJob.MAX_TRAINS - BuilderJob.TRACKS);
+        plan.addProperty("services", Planner.services(j));
+        plan.addProperty("lineExpress", j.express);   // the line that's built now
         plan.addProperty("lineCars", j.cars);
         plan.addProperty("maxCars", j.maxCarsAllowed());
         plan.addProperty("finished", j.isFinished());
