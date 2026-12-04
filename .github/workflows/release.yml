@@ -1,10 +1,13 @@
-# Builds the mod on GitHub and publishes the jar as a release when a version tag (v1.2.3) is pushed.
+# Builds the mod on GitHub and attaches the jar to a release: when a version tag (v1.2.3) is pushed, or when a
+# release is published on GitHub (its tag is created then).
 # Notes come from docs/changelog/<tag>.md. Nothing is published if the build fails.
 name: Build and release
 
 on:
   push:
     tags: ['v*']
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -23,7 +26,7 @@ jobs:
       - name: Build
         run: chmod +x gradlew && ./gradlew build --console=plain
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
           name: Maglev Rail ${{ github.ref_name }}
