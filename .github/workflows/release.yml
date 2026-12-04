@@ -5,6 +5,7 @@ name: Build and release
 
 on:
   push:
+    branches: [main]   # every push: just check that it builds
     tags: ['v*']
   release:
     types: [published]
