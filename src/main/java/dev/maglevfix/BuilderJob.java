@@ -1052,6 +1052,7 @@ public final class BuilderJob extends SavedData {
         j.skips.clear(); j.clearing = false; j.autopilot = false;   // a new line starts with the default stop patterns
         j.branches.clear();
         j.express = j.planExpress;
+        j.fixHours();   // the rush-hour express platforms still leave a local running on the new line
         j.fixBranchNames();
         for (Branch b : j.plannedBranches()) {
             b.route = branchRoute(b, j.route, direction);
@@ -1627,9 +1628,11 @@ public final class BuilderJob extends SavedData {
         Route r = new Route(ox, oy, oz, dir);
         int[] geo = planGeometry();
         if (geo == null || !planCurves) return r;
+        int branchesClear = 0;   // like the builder: no bend until every branch has left the main line
+        for (Branch b : plannedBranches()) branchesClear = Math.max(branchesClear, b.turnAt + 256);
         int u = SECTION, rest = geo[0];
         while (rest > 0) {
-            if (Route.turnDue(u, rest, geo[1], stationX(planCars) + trainLen(planCars) + 64, terminal(planCars)) && !inStopZone(u - SECTION, rest, geo[1], planCars)) {
+            if (Route.turnDue(u, rest, geo[1], Math.max(stationX(planCars) + trainLen(planCars) + 64, branchesClear), terminal(planCars)) && !inStopZone(u - SECTION, rest, geo[1], planCars)) {
                 r.turn(u, r.nextTurnSign());
                 u += Route.ARC + SEG; rest -= Route.ARC + SEG;
             } else { u += SEG; rest -= SEG; }

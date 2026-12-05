@@ -65,6 +65,17 @@ The **Build** tab has a **Services** card with a live diagram of your plan:
 
 **Preview route** shows the branches too (sparks), and in the **Trains** tab you can click any station to make a train - branch trains included - stop there or pass through.
 
+More choices (3.9):
+
+| | |
+|---|---|
+| **Running** P1 / P2 / P3 | Switch a main-line train on or off (off = it parks at the interchange) |
+| **Left from / Right from** | The main-line station each side's branches leave from: they run beside the main line, stop there (change trains) and bend away |
+| **Branch stations** | Name every branch's stops and terminus before you build |
+| **Settings → Service hours** | When the last and first trains run, and rush hour: extra expresses in the morning and evening |
+| **Stations tab** | Distances along the line, ◐ station themes (classic, glass, brick, japanese, dark) and a **Timetable** book per station |
+| **Network tab** | Rides, busiest stations and punctuality per platform |
+
 ## Plan a line
 
 Before building (or before a Rebuild) set: **length** (any), **stations** (any number - the line grows to fit), **train cars**, **direction** (east/south/west/north or the way you face), **curves** (left/right bends between stations) and the **services** above. Name every station, then **Preview route** draws the whole line as glowing particles and checks the terrain.
@@ -105,6 +116,13 @@ Operators only (permission level 2), except `/maglev`, `/maglev phone` and `/mag
 | `/maglev plan express <1-3> true\|false` | Make a main-line platform express or local |
 | `/maglev plan left\|right <n>` | Branches on each side |
 | `/maglev plan split <metres>` / `branchstops <n>` / `branchkm <km, 0 = auto>` | Where branches split off, their stations and length |
+| `/maglev plan from left\|right <station>` / `branchname <platform> <n> <name>` | Where a side's branches leave the main line; branch station names |
+| `/maglev hours <close> <open>` | The night break (whole hours, Minecraft time) |
+| `/maglev rush on\|off` / `rush express <1-3> true\|false` / `rush morning\|evening <hour>` / `rush length <hours>` | Rush hour |
+| `/maglev service <1-3> on\|off` | Switch a main-line train on or off |
+| `/maglev theme <classic\|glass\|brick\|japanese\|dark> <station>` | Station look |
+| `/maglev timetable [station]` | Timetable book + copy link (everyone) |
+| `/maglev network reset` | Reset the dashboard counters |
 | `/maglev schedule <platform> <station> stop\|skip` | Make a train stop at / skip a station |
 | `/maglev speed\|manualspeed\|accel\|wait` | Settings |
 | `/maglev phone` / `alert <station>` | Journey planner / stop alert (everyone) |

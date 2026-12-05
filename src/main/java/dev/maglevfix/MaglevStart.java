@@ -532,10 +532,8 @@ public final class MaglevStart {
     public static int setService(CommandSourceStack src, int track, boolean on) {
         BuilderJob j = BuilderJob.of(src.getServer());
         int bit = 1 << track;
-        int was = j.mainOff;
+        if (!on && ((j.mainOff | bit) & 0b111) == 0b111) { src.sendFailure(Component.literal("At least one main-line train has to run.")); return 0; }
         j.mainOff = on ? j.mainOff & ~bit : j.mainOff | bit;
-        j.fixHours();
-        if (!on && (j.mainOff & bit) == 0) { j.mainOff = was; src.sendFailure(Component.literal("At least one main-line train has to run.")); return 0; }
         j.setDirty();
         boolean running = j.autopilotOn() && !j.halted && !j.nightParked && j.isFinished();
         if (running && on) startTrack(src.withSuppressedOutput(), j, track, true);

@@ -6,6 +6,9 @@ Stand somewhere, press **N**, click **Build here**. A few minutes later you have
 
 ## Features
 
+### 🕒 Service hours, rush hour, timetables
+Choose when the last and first trains run, add rush-hour expresses, give every station its own look (glass, brick, japanese, dark) and hand out timetable books. The Network tab shows rides, the busiest stations and how punctual each train is.
+
 ### 🚉 Maglev Interchange - your services, up to 16 trains
 The first station has 3 main-line tracks straight ahead plus branches curving **left** and **right**, each with its own stations and terminus. You choose the service: **local or express** on each main-line platform, **how many branches go left and right**, **where they split off** and **how many stations** each branch gets - with a live diagram of the plan.
 

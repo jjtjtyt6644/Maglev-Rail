@@ -77,7 +77,8 @@ public final class MaglevAccess {
             boolean stops = MaglevMenu.scheduleOrder(j, k).contains(here.createName());
             double eta = 1e9;
             String row;
-            if (!stops) row = kind + "\t(does not stop here)\t" + (k + 1) + "\t-";
+            if (j.isOff(k)) row = kind + "\t(no service on this platform)\t" + (k + 1) + "\t-";
+            else if (!stops) row = kind + "\t(does not stop here)\t" + (k + 1) + "\t-";
             else {
                 Announcer.Next n = null;
                 try { n = Announcer.nextTrain(s, k, nearName); } catch (Throwable ignored) { }
