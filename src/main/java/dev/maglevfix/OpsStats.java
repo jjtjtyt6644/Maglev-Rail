@@ -74,7 +74,7 @@ public final class OpsStats extends SavedData {
             JsonObject r = new JsonObject();
             r.addProperty("platform", k + 1);
             r.addProperty("kind", j.kind(k));
-            r.addProperty("line", BuilderJob.lineName(k));
+            r.addProperty("line", j.lineName(k));
             r.addProperty("off", j.isOff(k));
             r.addProperty("arrivals", p == null ? 0 : p.arrivals);
             r.addProperty("onTime", p == null || p.arrivals == 0 ? -1 : Math.round(100.0 * p.onTime / p.arrivals));

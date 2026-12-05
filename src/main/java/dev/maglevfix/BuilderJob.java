@@ -576,6 +576,8 @@ public final class BuilderJob extends SavedData {
     }
     /** stations or stop time changed: trains on autopilot need the new schedule */
     private boolean scheduleDirty;
+    /** seconds the schedule update has waited for stations still being named */
+    private int dirtyWait;
     /** chunks kept loaded for a while (e.g. around a freshly assembled train, so its conductors register) */
     private final java.util.Map<Long, Integer> tempForced = new java.util.HashMap<>();
 
@@ -971,8 +973,10 @@ public final class BuilderJob extends SavedData {
     private static String slotBlock(String b, int slot) { return "minecraft:" + b + (slot == 4 ? "[facing=west]" : ""); }
 
     /** "Main line" / "Left branch" / "Right branch" */
-    static String lineName(int track) {
+    String lineName(int track) {
         if (track < TRACKS) return "Main line";
+        Branch b = branchFor(track);   // its real side (3.8+ lets you put every branch on one side): not guessed from the number
+        if (b != null) { String sd = b.side(); return Character.toUpperCase(sd.charAt(0)) + sd.substring(1); }
         int num = track + 1, d = (num - 4) / 2;
         return ((num - 4) % 2 == 0 ? "Left" : "Right") + " branch" + (d > 0 ? " " + (d + 1) : "");
     }
@@ -987,7 +991,9 @@ public final class BuilderJob extends SavedData {
         Station main = mains.get(index - 1);
         String old = main.name;
         int mu = j.su(main), mv = j.sv(main);
-        for (Station st : j.stations) if (st.name.equals(old) && Math.abs(j.su(st) - mu) <= 4) { st.name = newName; st.named = false; }
+        // every marker of this stop: all its platforms, their twins (westbound, ~40 blocks away) and any branch stopping here
+        for (Station st : j.stations)
+            if (st.name.equals(old) && (main.c != Integer.MIN_VALUE ? st.c == main.c : Math.abs(j.su(st) - mu) <= 4)) { st.name = newName; st.named = false; }
         String th = j.themes.remove(old);
         if (th != null) j.themes.put(newName, th);
         j.stationsChanged();
@@ -1322,7 +1328,10 @@ public final class BuilderJob extends SavedData {
         }
         if (s.getTickCount() % 20 == 0) {
             j.nameStations(s);
-            if (j.scheduleDirty && !j.halted && !j.nightParked && j.autopilotOn() && j.stations.stream().allMatch(st -> st.named && st.placed)) {
+            boolean settling = j.stations.stream().anyMatch(st -> !st.named || !st.placed);
+            j.dirtyWait = j.scheduleDirty && settling ? j.dirtyWait + 1 : 0;
+            if (j.scheduleDirty && !j.halted && !j.nightParked && j.autopilotOn() && (!settling || j.dirtyWait > 30)) {   // (trains skip stops that aren't there yet)
+                j.dirtyWait = 0;
                 int n = MaglevStart.refreshLine(s, j);
                 j.scheduleDirty = MaglevStart.lastDeferred > 0;   // a moving train takes the new stops at its next station
                 if (n > 0) broadcast(s, "Autopilot updated on " + n + " train" + (n == 1 ? "" : "s") + ".", ChatFormatting.GRAY);
@@ -1800,7 +1809,7 @@ public final class BuilderJob extends SavedData {
         net.minecraft.nbt.ListTag bl = new net.minecraft.nbt.ListTag();
         for (Branch b : branches) {
             CompoundTag t = new CompoundTag();
-            t.putInt("Num", b.num); t.putInt("Phase", b.phase); t.putInt("X", b.x); t.putInt("Left", b.left); t.putInt("Total", b.total); t.putInt("StopEvery", b.stopEvery); t.putInt("TurnAt", b.turnAt);
+            t.putInt("Num", b.num); t.putInt("Phase", b.phase); t.putInt("X", b.x); t.putInt("ToBuild", b.left); t.putInt("Total", b.total); t.putInt("StopEvery", b.stopEvery); t.putInt("TurnAt", b.turnAt);
             t.putInt("Corner", b.corner); t.putInt("CornerCol", b.cornerCol); t.putInt("ClearX", b.clearX); t.putString("End", b.endName);
             t.putInt("OY", b.route.oy); t.put("Legs", b.route.save());
             t.putBoolean("Left", b.onLeft); t.putInt("Lane", b.lane); t.putInt("Stops", b.stops); t.putInt("Km", b.km);
@@ -1865,7 +1874,10 @@ public final class BuilderJob extends SavedData {
         for (net.minecraft.nbt.Tag t0 : tag.getList("Branches", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
             CompoundTag t = (CompoundTag) t0;
             Branch b = new Branch();
-            b.num = t.getInt("Num"); b.phase = t.getInt("Phase"); b.x = t.getInt("X"); b.left = t.getInt("Left"); b.total = t.getInt("Total"); b.stopEvery = t.contains("StopEvery") ? t.getInt("StopEvery") : 1 << 20; b.turnAt = t.contains("TurnAt") ? t.getInt("TurnAt") : BRANCH_TURN;
+            b.num = t.getInt("Num"); b.phase = t.getInt("Phase"); b.x = t.getInt("X"); b.total = t.getInt("Total");
+            // blocks still to lay ("ToBuild"; saves before 3.9.1 lost it - the side flag overwrote it - so work it out:
+            // x + left stays SECTION + total all the way, bends included)
+            b.left = t.contains("ToBuild") ? t.getInt("ToBuild") : b.phase >= 3 ? 0 : b.phase == 2 ? Math.max(SEG, SECTION + b.total - b.x) : b.total; b.stopEvery = t.contains("StopEvery") ? t.getInt("StopEvery") : 1 << 20; b.turnAt = t.contains("TurnAt") ? t.getInt("TurnAt") : BRANCH_TURN;
             b.corner = t.getInt("Corner"); b.cornerCol = t.getInt("CornerCol"); b.clearX = t.getInt("ClearX"); b.endName = t.getString("End");
             b.route = new Route(0, t.getInt("OY"), 0, 0);
             b.route.tracks = 1;

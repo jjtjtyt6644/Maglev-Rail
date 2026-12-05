@@ -89,8 +89,11 @@ public final class MaglevMenu {
     /** Schedule SNBT: every station west -> east -> back, waiting the configured time at each. */
     static String scheduleSnbt(BuilderJob j) { return scheduleSnbt(j, 0); }
 
-    static String scheduleSnbt(BuilderJob j, int track) {
-        java.util.List<String> order = scheduleOrder(j, track);
+    static String scheduleSnbt(BuilderJob j, int track) { return scheduleSnbt(j, track, null); }
+
+    /** known: the station names on the train's own track network (null = don't check) - see scheduleOrder */
+    static String scheduleSnbt(BuilderJob j, int track, java.util.Set<String> known) {
+        java.util.List<String> order = scheduleOrder(j, track, known);
         StringBuilder sb = new StringBuilder("{Entries:[");
         for (int i = 0; i < order.size(); i++) {
             if (i > 0) sb.append(',');
@@ -105,11 +108,19 @@ public final class MaglevMenu {
 
     /** Stop order for a platform's train: west -> east -> back, starting with the stop AFTER Maglev West.
      *  The express (platform 2) only stops at the ends and every other station in between. */
-    static java.util.List<String> scheduleOrder(BuilderJob j, int track) {
+    static java.util.List<String> scheduleOrder(BuilderJob j, int track) { return scheduleOrder(j, track, null); }
+
+    /**
+     * known = the station names on the train's own track network (null = the full plan). Stops Create doesn't have
+     * there (not built or named yet, or cut off from this track) are left out, so the train never asks for a station
+     * it can't find ("No station on graph matches") - it gets them as soon as they exist (the schedule is refreshed).
+     */
+    static java.util.List<String> scheduleOrder(BuilderJob j, int track, java.util.Set<String> known) {
         java.util.List<BuilderJob.Station> all = j.mains(track);
         java.util.List<BuilderJob.Station> mains = new java.util.ArrayList<>();
         for (int i = 0; i < all.size(); i++)
-            if (j.stopsAt(track, i)) mains.add(all.get(i));
+            if (j.stopsAt(track, i) && (known == null || known.contains(all.get(i).createName()))) mains.add(all.get(i));
+        if (known != null && mains.size() < 2) return scheduleOrder(j, track, null);   // nothing to run between yet: the plan as it is
         java.util.List<String> order = new java.util.ArrayList<>();
         for (BuilderJob.Station st : mains) order.add(st.createName());
         for (int i = mains.size() - 2; i >= 1; i--) order.add(mains.get(i).createName());

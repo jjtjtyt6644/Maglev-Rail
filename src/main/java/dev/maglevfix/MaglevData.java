@@ -164,7 +164,7 @@ public final class MaglevData {
             JsonObject e = new JsonObject();
             e.addProperty("i", stopNo++);
             e.addProperty("name", s0.name);
-            e.addProperty("line", BuilderJob.lineName(s0.track));
+            e.addProperty("line", j.lineName(s0.track));
             e.addProperty("platform", s0.track + 1);
             // distances along its own line: from the start, and from the stop before
             int u = j.su(s0);
@@ -190,7 +190,7 @@ public final class MaglevData {
         for (BuilderJob.Branch b : j.branches) {
             if (b.route == null) continue;
             JsonObject bo = new JsonObject();
-            bo.addProperty("name", BuilderJob.lineName(b.track()) + "  ·  platform " + b.num);
+            bo.addProperty("name", j.lineName(b.track()) + "  ·  platform " + b.num);
             bo.addProperty("platform", b.num);
             bo.addProperty("len", Math.max(b.x, BuilderJob.SECTION + b.total));
             bo.addProperty("built", b.phase >= 2 ? b.x : 0);

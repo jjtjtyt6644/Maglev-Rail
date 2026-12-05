@@ -297,15 +297,17 @@ public final class Announcer {
         String station = baseName + " P" + (track + 1);
         Map<String, Integer> xs = new HashMap<>();
         for (BuilderJob.Station st : mains) xs.put(st.createName(), j.su(st));
-        List<String> order = MaglevMenu.scheduleOrder(j, track);
-        int n = order.size();
-        if (n < 2 || !order.contains(station)) return null;
+        List<String> plan = MaglevMenu.scheduleOrder(j, track);
+        if (plan.size() < 2 || !plan.contains(station)) return null;
         double v = Math.max(5, MaglevConfig.TOP_SPEED.get()), acc = Math.max(1, MaglevConfig.ACCELERATION.get());
         int wait = MaglevConfig.STATION_WAIT.get();
         BlockPos westPos = mains.isEmpty() ? null : mains.get(0).pos();
         Next best = null;
         for (Object t : ((Map<?, ?>) trainsGetter.invoke(railwaysGetter.invoke())).values()) {
             if (!onAutopilot(t) || !onLine(t, westPos)) continue;
+            List<String> order = MaglevMenu.scheduleOrder(j, track, MaglevStart.graphNames(t));   // the stops it really has
+            int n = order.size();
+            if (n < 2 || !order.contains(station)) continue;
             Object rt = runtime.invoke(t);
             int entry = Math.floorMod((int) currentEntry.invoke(rt), n);
             Object here = currentStation.invoke(t);
@@ -589,13 +591,14 @@ public final class Announcer {
             if (mains.isEmpty()) continue;
             Map<String, Integer> xs = new HashMap<>();
             for (BuilderJob.Station st : mains) xs.put(st.createName(), j.su(st));
-            List<String> order = MaglevMenu.scheduleOrder(j, track);
-            int n = order.size();
-            if (n < 2) continue;
+            if (MaglevMenu.scheduleOrder(j, track).size() < 2) continue;
             BlockPos westPos = mains.get(0).pos();
             final int trk = track;
             for (Object t : ((Map<?, ?>) trainsGetter.invoke(railwaysGetter.invoke())).values()) {
                 if (!onAutopilot(t) || !onLine(t, westPos)) continue;
+                List<String> order = MaglevMenu.scheduleOrder(j, track, MaglevStart.graphNames(t));   // the stops it really has
+                int n = order.size();
+                if (n < 2) continue;
                 Object rt = runtime.invoke(t);
                 int entry = Math.floorMod((int) currentEntry.invoke(rt), n);
                 Object here = currentStation.invoke(t);

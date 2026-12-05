@@ -53,6 +53,35 @@ public final class MaglevStart {
         }
     }
 
+    /** the station names on a train's own track network (null if Create can't be read) */
+    static java.util.Set<String> graphNames(Object train) {
+        try {
+            MethodHandles.Lookup pub = MethodHandles.publicLookup();
+            Class<?> trainCls = Class.forName(P + "content.trains.entity.Train"), graphCls = Class.forName(P + "content.trains.graph.TrackGraph");
+            Class<?> ept = Class.forName(P + "content.trains.graph.EdgePointType"), gs = Class.forName(P + "content.trains.station.GlobalStation");
+            Object graph = pub.findGetter(trainCls, "graph", graphCls).invoke(train);
+            if (graph == null) return null;
+            Object type = pub.findStaticGetter(ept, "STATION", ept).invoke();
+            MethodHandle name = pub.findGetter(gs, "name", String.class);
+            java.util.Set<String> out = new java.util.HashSet<>();
+            for (Object st : (java.util.Collection<?>) virt(graphCls, "getPoints", java.util.Collection.class, ept).invoke(graph, type)) out.add((String) name.invoke(st));
+            return out;
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    /** a platform's planned stops that its train can't reach yet: logged once per change, so a broken stop is easy to find */
+    private static final java.util.Map<Integer, String> missingLogged = new java.util.HashMap<>();
+    static void noteMissing(BuilderJob j, int track, java.util.Set<String> known) {
+        if (known == null) return;
+        java.util.List<String> miss = new java.util.ArrayList<>();
+        for (BuilderJob.Station st : j.mains(track)) if (!known.contains(st.createName())) miss.add(st.createName());
+        String key = String.join(", ", miss);
+        if (key.equals(missingLogged.put(track, key)) || miss.isEmpty()) return;
+        LOG.warn("[Maglev] platform {} train can't reach {} yet (not on its track network) - it skips them until they're there", track + 1, key);
+    }
+
     static void tickRetry(net.minecraft.server.MinecraftServer s) {
         if (retrySrc == null || s.getTickCount() < retryAt) return;
         CommandSourceStack src = retrySrc;
@@ -71,14 +100,17 @@ public final class MaglevStart {
         }
         int ok = 0;
         boolean first = retries == 0;
-        for (int k = 0; k < j.trackCount(); k++) if (!j.isOff(k)) ok += startTrack(src, j, k, true);
-        if (notReady && retries < MAX_RETRIES) {   // stations bind to the track a moment after their chunk loads
+        // a station that isn't named on the track yet can't be driven to: give them a few seconds first
+        boolean naming = j.stations.stream().anyMatch(st -> !st.named || !st.placed);
+        if (!naming) for (int k = 0; k < j.trackCount(); k++) if (!j.isOff(k)) ok += startTrack(src, j, k, true);
+        if ((naming || notReady) && retries < MAX_RETRIES) {   // stations bind to the track a moment after their chunk loads
             retries++;
             retrySrc = src;
             retryAt = src.getServer().getTickCount() + 60;
             if (first) src.sendSuccess(() -> Component.literal("Loading the stations - starting the trains in a few seconds...").withStyle(ChatFormatting.GRAY), false);
             return 1;
         }
+        if (naming) for (int k = 0; k < j.trackCount(); k++) if (!j.isOff(k)) ok += startTrack(src, j, k, true);   // waited long enough: go with what's there
         retries = 0;
         if (ok == 0) return 0;
         java.util.List<BuilderJob.Station> m = j.mains(0);
@@ -132,7 +164,8 @@ public final class MaglevStart {
                 // assembling before they're in gives "no controls" - wait (Start retries by itself)
                 int su = j.su(west);
                 boolean[] ready = {true};
-                j.route.chunks(su - j.trainLen() - 4, su + 4, BuilderJob.DZ * track, BuilderJob.DZ * track + 9,
+                int v0 = track < BuilderJob.TRACKS ? BuilderJob.DZ * track : 0;   // a branch: its own route, its single track
+                j.routeFor(track).chunks(su - j.trainLen() - 4, su + 4, v0, v0 + 9,
                         (cx, cz) -> { if (!lvl.areEntitiesLoaded(net.minecraft.world.level.ChunkPos.asLong(cx, cz))) ready[0] = false; });
                 if (!ready[0]) { notReady = true; com.mojang.logging.LogUtils.getLogger().info("[Maglev] start: platform {} carriages not loaded yet", track + 1); if (retries >= MAX_RETRIES) src.sendFailure(Component.literal("Platform " + (track + 1) + ": the train didn't load in time - try Start again.")); return 0; }
                 virt(sbe, "enterAssemblyMode", boolean.class, ServerPlayer.class).invoke(be, (ServerPlayer) null);
@@ -160,7 +193,9 @@ public final class MaglevStart {
             if ((boolean) virt(sbe, "isAssembling", boolean.class).invoke(be))
                 virt(sbe, "exitAssemblyMode", boolean.class).invoke(be);
             if (!applySchedule) return 1;
-            CompoundTag tag = TagParser.parseTag(MaglevMenu.scheduleSnbt(j, track));
+            java.util.Set<String> known = graphNames(t);
+            noteMissing(j, track, known);
+            CompoundTag tag = TagParser.parseTag(MaglevMenu.scheduleSnbt(j, track, known));
             Object schedule = MethodHandles.publicLookup().findStatic(scheduleCls, "fromTag",
                     MethodType.methodType(scheduleCls, HolderLookup.Provider.class, CompoundTag.class)).invoke(lvl.registryAccess(), tag);
             Object runtime = MethodHandles.publicLookup().findGetter(train, "runtime", runtimeCls).invoke(t);
@@ -299,8 +334,10 @@ public final class MaglevStart {
             if (graph == null) continue;
             java.util.Collection<?> pts = (java.util.Collection<?>) virt(graphCls, "getPoints", java.util.Collection.class, ept).invoke(graph, stationType);
             if (!pts.contains(station)) continue;
+            java.util.Set<String> known = graphNames(t);
+            noteMissing(j, track, known);
             Object schedule = pub.findStatic(scheduleCls, "fromTag", MethodType.methodType(scheduleCls, HolderLookup.Provider.class, CompoundTag.class))
-                    .invoke(lvl.registryAccess(), TagParser.parseTag(MaglevMenu.scheduleSnbt(j, track)));
+                    .invoke(lvl.registryAccess(), TagParser.parseTag(MaglevMenu.scheduleSnbt(j, track, known)));
             Object runtime = pub.findGetter(train, "runtime", runtimeCls).invoke(t);
             virt(runtimeCls, "setSchedule", void.class, scheduleCls, boolean.class).invoke(runtime, schedule, false);
             n++;
@@ -363,6 +400,15 @@ public final class MaglevStart {
                 out.add("Train " + (i++) + ": " + what + " | " + Math.round(Math.abs(speed) * 20) + " b/s" + (cond ? "" : " | NO CONDUCTOR"));
             }
             out.add(etaLine(s));
+            // a stop a train can't reach (not built/named yet, or its track is cut off): say which, so it can be fixed
+            BuilderJob j = BuilderJob.of(s);
+            for (Object[] tk : lineTrains(s)) {
+                java.util.Set<String> known = graphNames(tk[0]);
+                if (known == null) continue;
+                java.util.List<String> miss = new java.util.ArrayList<>();
+                for (BuilderJob.Station st : j.mains((int) tk[1])) if (!known.contains(st.createName())) miss.add(st.name);
+                if (!miss.isEmpty()) out.add("Platform " + ((int) tk[1] + 1) + " can't reach " + String.join(", ", miss) + " - its train skips " + (miss.size() == 1 ? "it" : "them") + " for now");
+            }
         } catch (Throwable ex) {
             out.add("Couldn't read trains: " + ex.getClass().getSimpleName());
         }
@@ -423,6 +469,9 @@ public final class MaglevStart {
                 Object runtime = pub.findGetter(train, "runtime", runtimeCls).invoke(t);
                 Object old = getSchedule.invoke(runtime);
                 if (old == null) continue;   // driven by hand: leave it alone
+                java.util.Set<String> known = graphNames(t);   // only stops that exist on this train's track
+                noteMissing(j, track, known);
+                java.util.List<String> want = MaglevMenu.scheduleOrder(j, track, known);
                 java.util.List<?> oldEntries = (java.util.List<?>) pub.findGetter(scheduleCls, "entries", java.util.List.class).invoke(old);
                 // same stops in the same order? then only touch the stop time, IN PLACE - replacing the schedule makes
                 // Create brake the train and plan again, which looked like the autopilot glitching mid-trip
@@ -431,7 +480,7 @@ public final class MaglevStart {
                     Object instr = pub.findGetter(entryCls, "instruction", instrBase).invoke(en);
                     oldNames.add(((CompoundTag) getData.invoke(instr)).getString("Text"));
                 }
-                if (oldNames.equals(order)) {
+                if (oldNames.equals(want)) {
                     boolean changed = false;
                     for (Object en : oldEntries)
                         for (Object col : (java.util.List<?>) pub.findGetter(entryCls, "conditions", java.util.List.class).invoke(en))
@@ -450,13 +499,13 @@ public final class MaglevStart {
                 if (dest == null) dest = virt(train, "getCurrentStation", gs).invoke(t);
                 double frac = oldEntries.isEmpty() ? 0 : (int) entryGet.invoke(runtime) / (double) oldEntries.size();
                 Object schedule = pub.findStatic(scheduleCls, "fromTag", MethodType.methodType(scheduleCls, HolderLookup.Provider.class, CompoundTag.class))
-                        .invoke(s.overworld().registryAccess(), TagParser.parseTag(MaglevMenu.scheduleSnbt(j, track)));
+                        .invoke(s.overworld().registryAccess(), TagParser.parseTag(MaglevMenu.scheduleSnbt(j, track, known)));
                 virt(runtimeCls, "setSchedule", void.class, scheduleCls, boolean.class).invoke(runtime, schedule, false);
                 if (dest != null) {   // same stop as before; if a name appears twice (there and back), pick the matching leg
                     String target = (String) name.invoke(dest);
                     int best = -1;
-                    for (int k = 0; k < order.size(); k++)
-                        if (order.get(k).equals(target) && (best < 0 || Math.abs(k / (double) order.size() - frac) < Math.abs(best / (double) order.size() - frac)))
+                    for (int k = 0; k < want.size(); k++)
+                        if (want.get(k).equals(target) && (best < 0 || Math.abs(k / (double) want.size() - frac) < Math.abs(best / (double) want.size() - frac)))
                             best = k;
                     if (best >= 0) entrySet.invoke(runtime, best);
                 }
