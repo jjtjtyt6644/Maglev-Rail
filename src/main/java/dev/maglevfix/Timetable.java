@@ -154,7 +154,7 @@ public final class Timetable {
         if (!p.getInventory().add(book)) p.drop(book, false);
         String text = copy.toString().trim();
         String name = station;
-        src.sendSuccess(() -> Component.literal("📖 Timetable for ").withStyle(ChatFormatting.AQUA)
+        src.sendSuccess(() -> Component.literal("▤ Timetable for ").withStyle(ChatFormatting.AQUA)
                 .append(Component.literal(name).withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD))
                 .append(Component.literal(" is in your inventory  ").withStyle(ChatFormatting.AQUA))
                 .append(Component.literal("[Copy text]").withStyle(Style.EMPTY.withColor(ChatFormatting.YELLOW)

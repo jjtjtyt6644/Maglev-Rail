@@ -314,12 +314,15 @@ public class PhoneScreen extends Screen {
         long real = min * 50 / 60;
         return g + "  (" + (real >= 60 ? (real / 60) + " min" : real + " s") + " real)";
     }
+    /** when the morning service starts ("06:00", or the server's own hours) */
+    private String openAt() { JsonObject s = svc(); return s != null && s.has("open") ? s.get("open").getAsString() : "06:00"; }
+
     /** a card saying the service isn't normal right now; returns the y below it (or y when all is fine) */
     private int serviceNotice(GuiGraphics g, int x, int y, int w) {
         String st = svcState();
         if (st.isEmpty() || st.equals("running") || st.equals("none")) return y;
         int c = svcColour(st);
-        String sub = st.equals("night") ? "Trains resume at 06:00, in " + gameIn(svc().get("changeMin").getAsLong()) : str(svc(), "text");
+        String sub = st.equals("night") ? "Trains resume at " + openAt() + ", in " + gameIn(svc().get("changeMin").getAsLong()) : str(svc(), "text");
         int lines = font.split(Component.literal(sub), w - 20).size();
         int h = 18 + lines * 10 + 4;
         rr(g, x, y, w, h, 8, 0xF01B1830);
@@ -343,17 +346,27 @@ public class PhoneScreen extends Screen {
         if (night && sv.has("changeMin"))
             Fit.text(g, font, (st.equals("night") ? "Morning service in " : "Last trains in ") + gameIn(sv.get("changeMin").getAsLong()), x + 9, y + 38, w - 18, DIM);
         y += 56;
-        // service hours: a 24 h bar (06:00 on the left), service window in green, now marker
+        // service hours: a 24 h bar (06:00 on the left), service window in green, rush hours amber, now marker
+        long openT = sv.has("openTicks") ? sv.get("openTicks").getAsLong() : 0, closeT = sv.has("closeTicks") ? sv.get("closeTicks").getAsLong() : 17000;
         text(g, "SERVICE HOURS", x + 2, y, DIM);
-        right(g, night ? "06:00 - 23:00" : "all day", x + w - 2, y, MUTED);
+        String rush = str(sv, "rushText");
+        right(g, night ? openAt() + " - " + (sv.has("close") ? str(sv, "close") : "23:00") : "all day", x + w - 2, y, MUTED);
         y += 11;
         rr(g, x, y, w, 8, 4, 0xFF232836);
-        if (night) rr(g, x, y, (int) (w * 17 / 24.0), 8, 4, 0xFF1F6E46); else rr(g, x, y, w, 8, 4, 0xFF1F6E46);
+        for (int i = 0; i < 48; i++) {   // half-hour slots across the Minecraft day
+            long t0 = i * 500L;
+            boolean open = !night || !(openT == closeT || (closeT < openT ? t0 >= closeT && t0 < openT : t0 >= closeT || t0 < openT));
+            if (!open) continue;
+            int x0 = x + w * i / 48, x1 = x + w * (i + 1) / 48;
+            g.fill(x0, y + 1, x1, y + 7, 0xFF1F6E46);
+        }
         long dt = sv.has("dayTicks") ? sv.get("dayTicks").getAsLong() : 0;
         int nx = x + (int) (w * dt / 24000.0);
         rr(g, nx - 1, y - 2, 3, 12, 1, TEXT);
-        text(g, "06", x, y + 11, DIM); centre(g, "23", x + (int) (w * 17 / 24.0), y + 11, DIM); right(g, "06", x + w, y + 11, DIM);
-        y += 26;
+        text(g, "06", x, y + 11, DIM); centre(g, "18", x + w / 2, y + 11, DIM); right(g, "06", x + w, y + 11, DIM);
+        y += 22;
+        if (!rush.isEmpty()) { Fit.text(g, font, (sv.has("rushNow") && sv.get("rushNow").getAsBoolean() ? "Rush hour now · " : "Rush hour ") + rush, x + 2, y, w - 4, sv.has("rushNow") && sv.get("rushNow").getAsBoolean() ? 0xFFFFC23D : DIM); y += 11; }
+        y += 4;
         // every line
         JsonArray ls = arr(sv, "lines");
         text(g, ls.size() + (ls.size() == 1 ? " LINE" : " LINES"), x + 2, y, DIM);
@@ -401,7 +414,7 @@ public class PhoneScreen extends Screen {
             rr(g, sx + 16, ny + 6, 14, 14, 4, TINT[STATUS - 1]);
             centre(g, GLYPH[STATUS - 1], sx + 23, ny + 9, TEXT);
             text(g, "Service Status", sx + 36, ny + 5, MUTED);
-            String sub = svst.equals("night") ? "Night break · back at 06:00" : svcTitle(svst);
+            String sub = svst.equals("night") ? "Night break · back at " + openAt() : svcTitle(svst);
             Fit.text(g, font, sub, sx + 36, ny + 18, sw - 52, svcColour(svst));
         }
         String alert = str(d, "alert");
@@ -496,8 +509,16 @@ public class PhoneScreen extends Screen {
         }
         y += 22;
         if (page == 0) {
-            Fit.text(g, font, "From " + str(d, "station"), x, y, w, MUTED);
-            y += 12;
+            String stn = str(d, "station");
+            int ttw = font.width("▤ Timetable") + 12;
+            Fit.text(g, font, "From " + stn, x, y, w - ttw - 6, MUTED);
+            if (!stn.isEmpty()) {   // a printable / shareable timetable book for this station
+                boolean tin = mx >= x + w - ttw && my >= y - 3 && mx < x + w && my < y + 11;
+                rr(g, x + w - ttw, y - 3, ttw, 13, 6, tin ? 0xFF14507F : 0xFF0B3A66);
+                centre(g, "▤ Timetable", x + w - ttw / 2, y, ACCENT);
+                click(x + w - ttw, y - 3, ttw, 13, () -> send("maglev timetable " + stn));
+            }
+            y += 14;
             JsonArray deps = arr(d, "departures");
             if (deps.isEmpty()) return para(g, running() ? "No train is due here in the next few trips." : "No trains are running yet. An operator starts them with Start in the Maglev menu (N).", x, y, w, DIM);
             for (JsonElement e : deps) {

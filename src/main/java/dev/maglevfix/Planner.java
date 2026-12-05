@@ -191,8 +191,13 @@ public final class Planner {
     static String services(BuilderJob j) {
         int ex = Integer.bitCount(j.planExpress & 0b111), loc = BuilderJob.TRACKS - ex, br = j.planLeft + j.planRight;
         return (loc > 0 ? loc + " local" : "") + (loc > 0 && ex > 0 ? " + " : "") + (ex > 0 ? ex + " express" : "")
-                + (br > 0 ? " + " + br + " branch" + (br == 1 ? "" : "es") + " (" + j.planLeft + " left, " + j.planRight + " right, splitting off after "
-                + j.planSplit + " m, " + j.planBranchStops + " stations each)" : "");
+                + (br > 0 ? " + " + br + " branch" + (br == 1 ? "" : "es") + " (" + j.planLeft + " left" + from(j, j.planLeft, j.planLeftFrom) + ", "
+                + j.planRight + " right" + from(j, j.planRight, j.planRightFrom) + ", " + j.planBranchStops + " stations each)" : "");
+    }
+
+    /** " from Lodestone" when a side's branches leave from a main-line station */
+    private static String from(BuilderJob j, int count, int idx) {
+        return count > 0 && idx > 0 && idx < j.planNames.size() - 1 ? " from " + j.planNames.get(idx) : "";
     }
 
     private static int report(CommandSourceStack src) {
