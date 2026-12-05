@@ -47,6 +47,7 @@ public final class RideStats extends SavedData {
     }
 
     public Player of(UUID id) { return players.computeIfAbsent(id, k -> new Player()); }
+    public java.util.Collection<Player> all() { return players.values(); }
 
     /** Called while riding: dt seconds at speed v (blocks/s), optionally standing at 'station'. */
     public void ride(MinecraftServer s, ServerPlayer p, double v, double dt, String station, boolean boarded) {

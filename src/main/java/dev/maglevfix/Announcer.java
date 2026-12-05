@@ -150,6 +150,9 @@ public final class Announcer {
         try {
             init();
             boolean send = s.getTickCount() % sendEvery() == 0;
+            if (s.getTickCount() % 20 == 0 && BuilderJob.of(s).autopilotOn()) {
+                try { futureStops(s); } catch (Throwable ignored) { }   // also checks arrivals against the times shown
+            }
             for (ServerPlayer p : s.getPlayerList().getPlayers()) {
                 Entity root = p.getRootVehicle();
                 if (cce.isInstance(root)) {                       // sitting in a train
@@ -191,7 +194,11 @@ public final class Announcer {
             String st = disp(name.invoke(here));
             int left = departsIn(train);
             String sub = left >= 0 ? "Doors close in " + left + " s" : "Doors open";
-            if (!st.equals(lastStop.put(p.getUUID(), st))) arrivalTitle(p, st);
+            if (boarded && server != null) OpsStats.get(server).boarded(st);   // the dashboard: got on here
+            if (!st.equals(lastStop.put(p.getUUID(), st))) {
+                arrivalTitle(p, st);
+                if (!boarded && server != null) OpsStats.get(server).arrived(st);   // rode here
+            }
             show(p, new ScreenPayload("NOW AT" + tag, st, sub, "✔ Please let passengers off first", 1),
                     Component.literal("■ " + st).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD)
                             .append(Component.literal("  ·  " + sub.toLowerCase()).withStyle(ChatFormatting.GRAY)));
@@ -357,15 +364,21 @@ public final class Announcer {
         String head = "PLATFORM " + (at.track + 1) + " · " + kind + " · " + at.name.toUpperCase();
         boolean stopsHere = MaglevMenu.scheduleOrder(j, at.track).contains(at.createName());
         if (next == null && j.nightParked) {   // night break
-            show(p, new ScreenPayload(head, "Service closed for the night", "Trains resume at 06:00", "", 2),
-                    Component.literal("▣ " + at.name + "  ·  closed - trains resume at 06:00").withStyle(ChatFormatting.GOLD));
+            String open = BuilderJob.hh(j.openHour);
+            show(p, new ScreenPayload(head, "Service closed for the night", "Trains resume at " + open, "", 2),
+                    Component.literal("▣ " + at.name + "  ·  closed - trains resume at " + open).withStyle(ChatFormatting.GOLD));
             return;
         }
         if (next == null) {
             String other = "";   // which platforms here DO stop (so people know where to go)
             for (int k = 0; k < j.trackCount(); k++) {
                 BuilderJob.Station o = k == at.track ? null : j.stationOn(k, at.name);
-                if (o != null && MaglevMenu.scheduleOrder(j, k).contains(o.createName())) other += (other.isEmpty() ? "" : ", ") + (k + 1);
+                if (o != null && !j.isOff(k) && MaglevMenu.scheduleOrder(j, k).contains(o.createName())) other += (other.isEmpty() ? "" : ", ") + (k + 1);
+            }
+            if (j.isOff(at.track)) {   // this platform's train is switched off
+                show(p, new ScreenPayload(head, "No service on this platform", other.isEmpty() ? "" : "Take a train from platform " + other, "", 2),
+                        Component.literal("▣ " + at.name + "  ·  no service on this platform").withStyle(ChatFormatting.GRAY));
+                return;
             }
             show(p, new ScreenPayload(head, stopsHere ? "No train running" : j.kind(at.track) + " doesn't stop here",
                             stopsHere ? "Open the Maglev menu (N) and press Start"
@@ -452,7 +465,8 @@ public final class Announcer {
             String st;
             boolean night = BuilderJob.of(s).nightParked;
             if (night && dest != null && here == null) st = "Last trip - to " + disp(name.invoke(dest)) + ", then parks for the night";
-            else if (night) st = "Night break - parked at " + (here != null ? disp(name.invoke(here)) : "Maglev Interchange") + " until 06:00";
+            else if (night) st = "Night break - parked at " + (here != null ? disp(name.invoke(here)) : "the interchange") + " until " + BuilderJob.hh(j.openHour);
+            else if (j.isOff(track)) st = here != null ? "Switched off - parked at " + disp(name.invoke(here)) : "Switched off - heading back to park";
             else if (!auto) st = "Manual (no autopilot)";
             else if (isPaused) st = "Paused - someone is driving";
             else if (here != null) { int left = departsIn(t); st = "At " + disp(name.invoke(here)) + (left >= 0 ? " - leaves in " + left + " s" : ""); }
@@ -461,7 +475,8 @@ public final class Announcer {
             o.addProperty("state", st);
             String lbl = trainLabel(s, t);
             if (lbl != null) o.addProperty("label", lbl);
-            o.addProperty("ok", night || (auto && !isPaused));
+            o.addProperty("ok", night || j.isOff(track) || (auto && !isPaused));
+            o.addProperty("off", j.isOff(track));
             List<?> cars = (List<?>) carriages.invoke(t);
             if (!cars.isEmpty()) {
                 Vec3 a = (Vec3) pos.invoke(lead.invoke(cars.get(0)), graphGetter.invoke(t));
@@ -546,6 +561,8 @@ public final class Announcer {
         return byTrain.get(train);
     }
     private static Map<Object, List<Stop>> byTrain = new java.util.IdentityHashMap<>();
+    /** per train: the stop it's heading for and the tick the boards said it would get there (for the punctuality stats) */
+    private static final Map<Object, Object[]> dueAt = new java.util.WeakHashMap<>();
 
     /** The next stops of every autopilot train on the line, per platform: [track] -> list of (train, stops). */
     static Map<Integer, List<List<Stop>>> futureStops(MinecraftServer s) throws Throwable {
@@ -565,7 +582,9 @@ public final class Announcer {
         Map<Integer, List<List<Stop>>> out = new HashMap<>();
         double v = Math.max(5, MaglevConfig.TOP_SPEED.get()), acc = Math.max(1, MaglevConfig.ACCELERATION.get());
         int wait = MaglevConfig.STATION_WAIT.get();
+        int tick = s.getTickCount();
         for (int track = 0; track < j.trackCount(); track++) {
+            if (j.isOff(track)) continue;   // switched off: parked, no departures
             List<BuilderJob.Station> mains = j.mains(track);
             if (mains.isEmpty()) continue;
             Map<String, Integer> xs = new HashMap<>();
@@ -597,6 +616,8 @@ public final class Announcer {
                 if (here != null) {   // standing at a station: it is order[entry] (or about to leave it)
                     int left = departsIn(t);
                     String cur = (String) name.invoke(here);
+                    Object[] due = dueAt.remove(t);   // arrived: how late against the time shown when it set off?
+                    if (due != null && due[0].equals(cur)) OpsStats.get(s).trainArrived(trk, disp(cur), (tick - (int) due[1]) / 20.0);
                     int ci = order.indexOf(cur);
                     first = ci >= 0 ? ci : entry;
                     time = Math.max(0, left);
@@ -617,6 +638,8 @@ public final class Announcer {
                     time = whole > 0 && inTransit > 0 && learnedLeft > 0
                             ? Math.max(phys * 0.8, Math.min(phys * 1.4, 0.6 * phys + 0.4 * learnedLeft)) : phys;
                     stops.add(new Stop(order.get(first), time));
+                    Object[] due = dueAt.get(t);
+                    if (due == null || !due[0].equals(order.get(first))) dueAt.put(t, new Object[]{order.get(first), tick + (int) Math.round(time * 20)});
                     time += wait;
                 } else { first = entry; time = wait / 2.0; stops.add(new Stop(order.get(first), time)); time += wait; }
                 for (int k = first + 1; k <= first + 3 * n; k++) {   // three full round trips ahead

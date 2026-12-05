@@ -104,4 +104,6 @@ public final class MaglevAccess {
 
     /** the night break is on (23:00-06:00) */
     public static boolean nightClosed(net.minecraft.server.MinecraftServer s) { return BuilderJob.of(s).nightParked; }
+    /** "06:00": when the morning service starts */
+    public static String openTime(net.minecraft.server.MinecraftServer s) { return BuilderJob.hh(BuilderJob.of(s).openHour); }
 }

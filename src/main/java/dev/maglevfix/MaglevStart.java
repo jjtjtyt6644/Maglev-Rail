@@ -71,7 +71,7 @@ public final class MaglevStart {
         }
         int ok = 0;
         boolean first = retries == 0;
-        for (int k = 0; k < j.trackCount(); k++) ok += startTrack(src, j, k, true);
+        for (int k = 0; k < j.trackCount(); k++) if (!j.isOff(k)) ok += startTrack(src, j, k, true);
         if (notReady && retries < MAX_RETRIES) {   // stations bind to the track a moment after their chunk loads
             retries++;
             retrySrc = src;
@@ -87,8 +87,10 @@ public final class MaglevStart {
         BuilderJob.setAutopilot(src.getServer(), true);
         int n = ok;
         StringBuilder what = new StringBuilder();   // "platform 1 local, platform 2 express, platform 3 local (the other way round)"
-        for (int k = 0; k < BuilderJob.TRACKS && k < j.trackCount(); k++)
-            what.append(k == 0 ? "" : ", ").append("platform ").append(k + 1).append(' ').append(j.kind(k).toLowerCase()).append(k == 2 ? " (runs the other way round)" : "");
+        for (int k = 0; k < BuilderJob.TRACKS && k < j.trackCount(); k++) {
+            if (j.isOff(k)) continue;
+            what.append(what.length() == 0 ? "" : ", ").append("platform ").append(k + 1).append(' ').append(j.kind(k).toLowerCase()).append(k == 2 ? " (runs the other way round)" : "");
+        }
         int brs = j.trackCount() - BuilderJob.TRACKS;
         if (brs > 0) what.append(brs == 1 ? ", platform 4 runs the branch" : ", platforms 4-" + j.trackCount() + " run the " + brs + " branches");
         src.sendSuccess(() -> Component.literal(n + " train" + (n == 1 ? "" : "s") + " running! " + Character.toUpperCase(what.charAt(0)) + what.substring(1) + ".")
@@ -373,7 +375,7 @@ public final class MaglevStart {
      */
     public static int refreshLine(net.minecraft.server.MinecraftServer s, BuilderJob j) {
         int n = 0, deferredAll = 0;
-        for (int k = 0; k < j.trackCount(); k++) { n += refreshTrack(s, j, k); deferredAll += lastDeferred; }
+        for (int k = 0; k < j.trackCount(); k++) { if (j.isOff(k)) continue; n += refreshTrack(s, j, k); deferredAll += lastDeferred; }
         lastDeferred = deferredAll;
         return n;
     }
@@ -523,6 +525,47 @@ public final class MaglevStart {
         return n;
     }
 
+    /**
+     * Switch one main-line platform's train on or off. Off: it finishes the trip to the interchange and stays there
+     * (boards stop showing it). On: it gets its autopilot back straight away if the line is running.
+     */
+    public static int setService(CommandSourceStack src, int track, boolean on) {
+        BuilderJob j = BuilderJob.of(src.getServer());
+        int bit = 1 << track;
+        int was = j.mainOff;
+        j.mainOff = on ? j.mainOff & ~bit : j.mainOff | bit;
+        j.fixHours();
+        if (!on && (j.mainOff & bit) == 0) { j.mainOff = was; src.sendFailure(Component.literal("At least one main-line train has to run.")); return 0; }
+        j.setDirty();
+        boolean running = j.autopilotOn() && !j.halted && !j.nightParked && j.isFinished();
+        if (running && on) startTrack(src.withSuppressedOutput(), j, track, true);
+        else if (running) parkTrack(src.getServer(), j, track);
+        src.sendSuccess(() -> Component.literal("Platform " + (track + 1) + " train " + (on ? "runs" + (running ? " again" : " when the line starts")
+                : "is switched off" + (running ? " - it heads back to " + j.mains(0).get(0).name + " and parks there" : "")) + ".").withStyle(ChatFormatting.AQUA), true);
+        return 1;
+    }
+
+    /** send one platform's train(s) home and leave them parked there */
+    static void parkTrack(net.minecraft.server.MinecraftServer s, BuilderJob j, int track) {
+        try {
+            Class<?> train = Class.forName(P + "content.trains.entity.Train");
+            Class<?> runtimeCls = Class.forName(P + "content.trains.schedule.ScheduleRuntime");
+            Class<?> scheduleCls = Class.forName(P + "content.trains.schedule.Schedule");
+            MethodHandles.Lookup pub = MethodHandles.publicLookup();
+            for (Object[] tk : lineTrains(s)) {
+                if ((int) tk[1] != track || j.mains(track).isEmpty()) continue;
+                String home = j.mains(track).get(0).createName();
+                String snbt = "{Entries:[{Instruction:{Id:\"create:destination\",Data:{Text:\"" + home + "\"}},Conditions:[[{Id:\"create:delay\",Data:{Value:5,TimeUnit:1}}]]}],Cyclic:0b}";
+                Object schedule = pub.findStatic(scheduleCls, "fromTag", MethodType.methodType(scheduleCls, HolderLookup.Provider.class, CompoundTag.class))
+                        .invoke(s.overworld().registryAccess(), TagParser.parseTag(snbt));
+                Object runtime = pub.findGetter(train, "runtime", runtimeCls).invoke(tk[0]);
+                virt(runtimeCls, "setSchedule", void.class, scheduleCls, boolean.class).invoke(runtime, schedule, false);
+            }
+        } catch (Throwable e) {
+            LOG.warn("[Maglev] couldn't park platform {}: {}", track + 1, e.toString());
+        }
+    }
+
     public static int returnAll(CommandSourceStack src) {
         BuilderJob.setHalted(src.getServer(), false);   // they have to move to get back
         try {
@@ -569,6 +612,7 @@ public final class MaglevStart {
             for (Object[] tk : lineTrains(s)) {
                 Object t = tk[0];
                 int k = (int) tk[1];
+                if (j.isOff(k)) continue;   // switched off: it stays parked at the interchange
                 Object runtime = pub.findGetter(train, "runtime", runtimeCls).invoke(t);
                 if (pub.findGetter(runtimeCls, "paused", boolean.class).invoke(runtime) instanceof Boolean pz && pz) continue;   // someone is driving / stopped on purpose
                 if (virt(runtimeCls, "getSchedule", scheduleCls).invoke(runtime) == null) {

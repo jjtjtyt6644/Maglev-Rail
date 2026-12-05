@@ -71,6 +71,13 @@ public final class BuilderJob extends SavedData {
         int lane;
         /** planned stations on this branch (start + stops on the way + terminus) and its length (0 = automatic) */
         int stops = 4, km = 0;
+        /** 3.9: the main-line station it leaves from (0 = the interchange): it runs beside the main line to there, stops
+         *  at that station (a transfer) and bends away after it. fromU = that station's chainage, fromName its name */
+        int fromU, from;
+        String fromName;
+        /** 3.9: the names planned for its own stations (stops on the way..., terminus last) and how many are used */
+        final java.util.List<String> names = new java.util.ArrayList<>();
+        int named;
         int track() { return num - 1; }
         boolean isLeft() { return onLeft; }
         /** 0 = right next to the main line, 1 = next one out, ... */
@@ -92,6 +99,45 @@ public final class BuilderJob extends SavedData {
     /** where the branches split off the main line (blocks from the start, multiple of 32), stations and length per branch */
     int planSplit = BRANCH_TURN, planBranchStops = 4, planBranchKm = 0;
     static final int MAX_BRANCH_STOPS = 24, MAX_SPLIT = 4096;
+    // ---- 3.9 ----
+    /** service hours: the night break runs from closeHour to openHour (game clock, whole hours) */
+    int closeHour = 23, openHour = 6;
+    /** rush hour: extra express service (rushMask = platforms that run express then) in the morning and evening */
+    boolean rushOn;
+    int rushMask = 0b100, rushAm = 7, rushPm = 17, rushLen = 2;
+    /** it's rush hour right now (worked out every second, not saved) */
+    boolean rushNow;
+    /** main-line platforms (bits 0-2) whose train is switched off: it stays parked at the interchange */
+    int mainOff;
+    /** where the left / right branches leave the main line: 0 = the interchange, i = main-line station number i (0-based) */
+    int planLeftFrom, planRightFrom;
+    /** planned names for each branch's own stations, by platform number (stops on the way..., terminus last) */
+    final java.util.Map<Integer, java.util.List<String>> planBranchNames = new java.util.HashMap<>();
+    /** station themes by station name: classic / glass / brick / japanese / dark */
+    final java.util.Map<String, String> themes = new java.util.HashMap<>();
+
+    /** game-clock hour -> ticks into the Minecraft day (06:00 = 0) */
+    static long hourTicks(int h) { return (long) Math.floorMod(h - 6, 24) * 1000L; }
+    /** t in [a, b) on a 24 000-tick clock (wraps round midnight); a == b = never */
+    static boolean inWindow(long t, long a, long b) { return a != b && (a < b ? t >= a && t < b : t >= a || t < b); }
+    static String hh(int h) { return String.format("%02d:00", Math.floorMod(h, 24)); }
+    boolean isNightTime(long t) { return inWindow(t, hourTicks(closeHour), hourTicks(openHour)); }
+    boolean rushTime(long t) {
+        return rushOn && (inWindow(t, hourTicks(rushAm), hourTicks(rushAm + rushLen)) || inWindow(t, hourTicks(rushPm), hourTicks(rushPm + rushLen)));
+    }
+    /** express platforms right now: the built ones, plus the rush-hour ones while it's rush hour */
+    int expressNow() { return (express | (rushNow ? rushMask : 0)) & 0b111; }
+    /** a main-line platform whose train is switched off */
+    boolean isOff(int track) { return track < TRACKS && (mainOff >> track & 1) != 0; }
+    void fixHours() {
+        closeHour = Math.floorMod(closeHour, 24); openHour = Math.floorMod(openHour, 24);
+        rushAm = Math.floorMod(rushAm, 24); rushPm = Math.floorMod(rushPm, 24);
+        rushLen = Math.max(1, Math.min(6, rushLen));
+        rushMask &= 0b111;
+        if (((express | rushMask) & 0b111) == 0b111) rushMask &= ~express & ~0b001;   // keep a local running at rush hour too
+        mainOff &= 0b111;
+        if (mainOff == 0b111) mainOff = 0b110;   // at least one main-line train
+    }
     /** sideways offset of a branch's own v=0 from the main line's: branches sit flush, side by side, outwards */
     private static int branchOffset(Branch b) { return b.isLeft() ? -DZ * (b.lane + 1) : 27 + DZ * b.lane; }
     /** the outermost sideways positions (main-line v) any branch of this line reaches: {min, max} */
@@ -101,8 +147,10 @@ public final class BuilderJob extends SavedData {
         return new int[]{lo, hi};
     }
     /** "Local" / "Express" / "Branch" for a platform (track index) on this line */
-    String kind(int track) { return track >= TRACKS ? "Branch" : (express >> track & 1) != 0 ? "Express" : "Local"; }
-    boolean isExpress(int track) { return track < TRACKS && (express >> track & 1) != 0; }
+    String kind(int track) { return track >= TRACKS ? "Branch" : (expressNow() >> track & 1) != 0 ? "Express" : "Local"; }
+    boolean isExpress(int track) { return track < TRACKS && (expressNow() >> track & 1) != 0; }
+    /** what the platform signs say: the built service (rush hour doesn't repaint them) */
+    String signKind(int track) { return track >= TRACKS ? "Branch" : (express >> track & 1) != 0 ? "Express" : "Local"; }
     /** keep the service plan sane: counts in range, split point on the 32-block grid */
     void fixServices() {
         planExpress &= 0b111;
@@ -122,7 +170,7 @@ public final class BuilderJob extends SavedData {
     }
     private static final String[] COLOURS = {"sunset", "midnight", "emerald", "scarlet", "classic"};
     /** main-line livery: express trains get their own colour so you can tell them apart */
-    String liveryFor(int track, String base) { return isExpress(track) ? (base.equals("scarlet") ? "emerald" : "scarlet") : base; }
+    String liveryFor(int track, String base) { return track < TRACKS && (express >> track & 1) != 0 ? (base.equals("scarlet") ? "emerald" : "scarlet") : base; }
 
     /** platforms on this line: 3 main + any branches */
     int trackCount() { return TRACKS + branches.size(); }
@@ -176,7 +224,7 @@ public final class BuilderJob extends SavedData {
             String state = b.phase == 3 ? "done" : b.phase == 2 ? "active" : "todo";
             steps.add(step(side + " (platform " + b.num + ") to " + b.endName, state,
                     b.phase == 3 ? String.format("%.1f km  ·  %d stations", b.x / 1000.0, st)
-                            : String.format("%.1f / %.1f km  ·  %d of %d stations", bDone / 1000.0, bLen / 1000.0, st, Math.max(2, b.stops)),
+                            : String.format("%.1f / %.1f km  ·  %d of %d stations", bDone / 1000.0, bLen / 1000.0, st, Math.max(2, b.stops) + (b.fromU > 0 ? 1 : 0)),
                     b.phase == 3 ? 1 : bDone / (double) Math.max(1, bLen)));
             if (b.phase != 3) branchEta = Math.max(branchEta, layTime(bLen - bDone, b.route != null && b.route.legs.size() > 1 ? 0 : 1));
         }
@@ -253,7 +301,7 @@ public final class BuilderJob extends SavedData {
                 String t = line;
                 for (int k = 0; k < TRACKS; k++)
                     t = t.replace("'\"PLATFORM\"','\"" + (k + 1) + "\"','\"" + (k == 1 ? "EXPRESS" : "LOCAL") + "\"'",
-                            "'\"PLATFORM\"','\"" + (k + 1) + "\"','\"" + kind(k).toUpperCase() + "\"'");
+                            "'\"PLATFORM\"','\"" + (k + 1) + "\"','\"" + signKind(k).toUpperCase() + "\"'");
                 out.add(t);
             }
             return out;
@@ -814,21 +862,25 @@ public final class BuilderJob extends SavedData {
         if (!hasLine) { state = "none"; text = "No maglev line in this world yet"; }
         else if (clearing) { state = "building"; text = "The line is being removed"; }
         else if (!isFinished()) { state = "building"; text = "Line under construction - trains start when it's finished"; }
-        else if (nightParked) { state = "night"; text = "Night break - every train is parked at Maglev Interchange until 06:00"; }
+        else if (nightParked) { state = "night"; text = "Night break - every train is parked at " + (mains(0).isEmpty() ? "the interchange" : mains(0).get(0).name) + " until " + hh(openHour); }
         else if (halted) { state = "stopped"; text = "All trains stopped by an operator"; }
         else if (!autopilotOn()) { state = "parked"; text = "Trains are parked - an operator has to press Start"; }
-        else { state = "running"; text = "Good service on all lines"; }
+        else { state = "running"; text = rushNow ? "Rush hour - extra express service" : "Good service on all lines"; }
         o.addProperty("state", state);
         o.addProperty("text", text);
         o.addProperty("night", nightOn);
-        // game minutes until 23:00 (while running) or until 06:00 (during the night break)
-        long ticks = state.equals("night") ? (24000L - t) % 24000L : (17000L - t + 24000L) % 24000L;
+        // game minutes until closing (while running) or until opening (during the night break)
+        long ticks = Math.floorMod((state.equals("night") ? hourTicks(openHour) : hourTicks(closeHour)) - t, 24000L);
         o.addProperty("changeMin", ticks * 60 / 1000);
         o.addProperty("dayTicks", t);
+        o.addProperty("open", hh(openHour)); o.addProperty("close", hh(closeHour));
+        o.addProperty("openTicks", hourTicks(openHour)); o.addProperty("closeTicks", hourTicks(closeHour));
+        o.addProperty("rush", rushOn); o.addProperty("rushNow", rushNow);
+        o.addProperty("rushText", rushOn ? hh(rushAm) + "-" + hh(rushAm + rushLen) + " and " + hh(rushPm) + "-" + hh(rushPm + rushLen) : "");
         com.google.gson.JsonArray lines = new com.google.gson.JsonArray();
         if (hasLine) {
             com.google.gson.JsonObject m = new com.google.gson.JsonObject();
-            m.addProperty("name", "Main line"); m.addProperty("platforms", "1-3"); m.addProperty("trains", TRACKS);
+            m.addProperty("name", "Main line"); m.addProperty("platforms", "1-3"); m.addProperty("trains", TRACKS - Integer.bitCount(mainOff & 0b111));
             m.addProperty("stations", mains(0).size()); m.addProperty("km", Math.round(x / 100.0) / 10.0);
             m.addProperty("to", mains(0).isEmpty() ? "" : mains(0).get(mains(0).size() - 1).name);
             m.addProperty("branch", false);
@@ -846,6 +898,77 @@ public final class BuilderJob extends SavedData {
         o.add("lines", lines);
         return o;
     }
+
+    // ---------------------------------------------------------------- station themes (3.9)
+    /** theme -> blocks for: platform floor + footbridge, canopy pillars, canopy, canopy glass, footbridge stairs (facing west).
+     *  Every block is used by ONE theme only, so any station can be switched from whatever it is now. */
+    static final java.util.LinkedHashMap<String, String[]> THEMES = new java.util.LinkedHashMap<>();
+    static {
+        THEMES.put("classic", new String[]{"smooth_quartz", "quartz_pillar", "smooth_quartz_slab", "light_blue_stained_glass", "smooth_quartz_stairs"});
+        THEMES.put("glass", new String[]{"white_concrete", "light_gray_stained_glass", "cyan_stained_glass", "glass", "polished_diorite_stairs"});
+        THEMES.put("brick", new String[]{"bricks", "stone_bricks", "brick_slab", "orange_stained_glass", "brick_stairs"});
+        THEMES.put("japanese", new String[]{"spruce_planks", "red_concrete", "dark_oak_slab", "white_stained_glass", "spruce_stairs"});
+        THEMES.put("dark", new String[]{"polished_deepslate", "deepslate_tiles", "polished_deepslate_slab", "gray_stained_glass", "polished_deepslate_stairs"});
+    }
+    /** stand-ins while switching (no theme or piece uses wool) */
+    private static final String[] TEMP = {"lime_wool", "magenta_wool", "pink_wool", "purple_wool", "brown_wool"};
+
+    String themeOf(String station) { return themes.getOrDefault(station, "classic"); }
+
+    /**
+     * Give a station a theme: every platform of it (main line and branches stopping there) and its footbridge. Only the
+     * platform side of each track is touched (never the track or a train), and only theme blocks are swapped.
+     */
+    static String setTheme(MinecraftServer s, String station, String theme) {
+        BuilderJob j = get(s);
+        if (!THEMES.containsKey(theme)) return "Themes: " + String.join(", ", THEMES.keySet());
+        if (j.clearing || !j.hasLine) return "There's no line to decorate.";
+        ServerLevel lvl = j.level(s);
+        if (lvl == null) return "The line's world isn't loaded.";
+        java.util.List<Station> at = new java.util.ArrayList<>();
+        for (Station st : j.stations) if (!st.twin && st.name.equalsIgnoreCase(station)) at.add(st);
+        if (at.isEmpty()) return "No station called " + station + ".";
+        String name = at.get(0).name;
+        int half = stopHalf(j.platCars);
+        for (Station st : at) {
+            boolean main = st.track < TRACKS;
+            if (main && st.track != 0) continue;   // the main line is done once, all three platforms together
+            Route r = j.routeFor(st.track);
+            java.util.List<Station> line = j.mains(st.track);
+            boolean first = !line.isEmpty() && line.get(0) == st, last = !line.isEmpty() && line.get(line.size() - 1) == st;
+            int end = main ? j.x : j.branchFor(st.track) != null ? j.branchFor(st.track).x : st.c + half;
+            int u0 = first ? -4 : last ? end - terminal(j.platCars) - 8 : st.c - half - 4;
+            int u1 = first ? SECTION : last ? end + 2 : st.c + half + 4;
+            int tracks = main ? TRACKS : 1;
+            // offsets from the station itself, so a station after a curve uses its own stretch of the route
+            int base = first ? 0 : st.c;
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            for (int k = 0; k < tracks; k++) {   // per track: its platform, canopy and pillars (v 1..3, never the train at v 4+)
+                int v0 = 1 + DZ * k, v1 = 3 + DZ * k;
+                for (int a = u0; a <= u1; a += 160) themeBox(lines, a - base, Math.min(u1, a + 159) - base, -1, 7, v0, v1, theme);
+            }
+            int bv1 = main ? 27 : 9;   // the footbridge deck across the tracks (y6, above any train)
+            int bu = first ? 11 : st.c - 4;
+            themeBox(lines, bu - 2 - base, bu + 9 - base, 6, 6, 1, bv1, theme);
+            r.chunks(u0 - 2, u1 + 2, -1, main ? Z_SPAN : r.span(), (cx, cz) -> lvl.getChunk(cx, cz));
+            j.placeLines(s, lvl, r, lines, base, 0, 0);
+        }
+        j.themes.put(name, theme);
+        j.setDirty();
+        return null;
+    }
+
+    /** fill commands that turn any theme's blocks in a box into the given theme's (via stand-ins, so the order can't mix slots up) */
+    private static void themeBox(java.util.List<String> out, int u0, int u1, int y0, int y1, int v0, int v1, String theme) {
+        String box = "fill ~" + u0 + " ~" + y0 + " ~" + v0 + " ~" + u1 + " ~" + y1 + " ~" + v1 + " ";
+        for (int slot = 0; slot < TEMP.length; slot++)
+            for (String[] t : THEMES.values()) out.add(box + "minecraft:" + TEMP[slot] + " replace " + slotBlock(t[slot], slot));
+        String[] want = THEMES.get(theme);
+        for (int slot = 0; slot < TEMP.length; slot++) out.add(box + slotBlock(want[slot], slot) + " replace minecraft:" + TEMP[slot]);
+    }
+
+    /** stairs only where they face west (the footbridge stairs); everything else as it is */
+    private static String slotBlock(String b, int slot) { return "minecraft:" + b + (slot == 4 ? "[facing=west]" : ""); }
 
     /** "Main line" / "Left branch" / "Right branch" */
     static String lineName(int track) {
@@ -865,6 +988,9 @@ public final class BuilderJob extends SavedData {
         String old = main.name;
         int mu = j.su(main), mv = j.sv(main);
         for (Station st : j.stations) if (st.name.equals(old) && Math.abs(j.su(st) - mu) <= 4) { st.name = newName; st.named = false; }
+        String th = j.themes.remove(old);
+        if (th != null) j.themes.put(newName, th);
+        j.stationsChanged();
         ServerLevel lvl = j.level(s);
         if (lvl != null) {   // rewrite the platform sign(s) near the station
             for (int du = -40; du <= 40; du++) {
@@ -926,10 +1052,13 @@ public final class BuilderJob extends SavedData {
         j.skips.clear(); j.clearing = false; j.autopilot = false;   // a new line starts with the default stop patterns
         j.branches.clear();
         j.express = j.planExpress;
+        j.fixBranchNames();
         for (Branch b : j.plannedBranches()) {
             b.route = branchRoute(b, j.route, direction);
-            String gate = b.isLeft() ? "Northgate" : "Southgate";
-            b.endName = b.depth() == 0 && j.planNames.stream().noneMatch(gate::equalsIgnoreCase) ? gate : j.freshName();
+            b.names.addAll(j.planBranchNames.getOrDefault(b.num, java.util.List.of()));
+            String term = b.names.isEmpty() ? null : b.names.get(b.names.size() - 1);
+            b.endName = term != null && j.planNames.stream().noneMatch(term::equalsIgnoreCase)
+                    && j.branches.stream().noneMatch(o -> term.equalsIgnoreCase(o.endName)) ? term : j.freshName();
             j.branches.add(b);
         }
         j.cars = j.planCars; j.platCars = j.planCars;
@@ -956,10 +1085,11 @@ public final class BuilderJob extends SavedData {
         int leftCount = planLeft, rightCount = planRight;
         // where the branches split off: never past the middle of the main line (they'd run beside it to its end)
         int[] g0 = planGeometry();
-        int mainLen = (g0 == null ? TOTAL : g0[0]) + SECTION;
+        int mainLen = (g0 == null ? TOTAL : g0[0]) + SECTION, every = g0 == null ? 2048 : g0[1];
         int split = Math.max(BRANCH_TURN, Math.min(planSplit, (mainLen / 2 - 128 * Math.max(leftCount, rightCount)) / SEG * SEG));
         java.util.List<Branch> out = new java.util.ArrayList<>();
         int num = 4, ln = 0, rn = 0;
+        int[] fromIdx = {branchFrom(planLeftFrom, leftCount, mainLen, every), branchFrom(planRightFrom, rightCount, mainLen, every)};
         while (ln < leftCount || rn < rightCount) {
             boolean left = ln < leftCount && (ln <= rn || rn >= rightCount);
             Branch b = new Branch();
@@ -969,10 +1099,70 @@ public final class BuilderJob extends SavedData {
             b.stops = planBranchStops;
             b.km = planBranchKm;
             int outer = (left ? leftCount : rightCount) - 1 - b.lane;   // how many branches lie outside this one: they bend first
-            b.turnAt = split + 128 * outer;
+            int from = fromIdx[left ? 0 : 1];
+            if (from > 0) {   // from a main-line station: beside the main line to there, a stop there, then bend away
+                b.from = from;
+                b.fromU = from * every;
+                b.fromName = planNames.get(from);
+                b.turnAt = afterStation(b.fromU, planCars) + (split - BRANCH_TURN) + 128 * outer;
+            } else b.turnAt = split + 128 * outer;
             out.add(b);
         }
         return out;
+    }
+
+    /** first chainage after a station's platform where a branch may start bending away */
+    static int afterStation(int centre, int cars) { return (centre + stopHalf(cars) + 64 + SEG - 1) / SEG * SEG; }
+
+    /** a side's branches leave from main-line station 'want' (0 = interchange) - moved back if they'd bend past the line's end */
+    private int branchFrom(int want, int count, int mainLen, int every) {
+        int i = Math.max(0, Math.min(planStations - 2, want));
+        while (i > 0 && afterStation(i * every, planCars) + (Math.max(BRANCH_TURN, planSplit) - BRANCH_TURN) + 128 * count + 256 > mainLen) i--;
+        return i;
+    }
+
+    /** every planned branch gets a full list of names for its own stations (stops on the way..., terminus last) */
+    void fixBranchNames() {
+        java.util.List<Branch> pb = plannedBranches();
+        java.util.Set<String> used = new java.util.HashSet<>();
+        for (String n : planNames) used.add(n.toLowerCase());
+        for (Branch b : pb) for (String n : planBranchNames.getOrDefault(b.num, java.util.List.of())) used.add(n.toLowerCase());
+        for (Branch b : pb) {
+            java.util.List<String> l = planBranchNames.computeIfAbsent(b.num, k -> new java.util.ArrayList<>());
+            int want = Math.max(1, b.stops - 1);
+            if (l.isEmpty()) {   // the terminus: Northgate / Southgate for the inner branches, like before
+                String gate = b.onLeft ? "Northgate" : "Southgate";
+                String t = b.lane == 0 && !used.contains(gate.toLowerCase()) ? gate : pickName(used);
+                used.add(t.toLowerCase());
+                l.add(t);
+            }
+            while (l.size() > want) l.remove(l.size() - 2);   // fewer stations: drop from the middle, keep the terminus
+            while (l.size() < want) { String n = pickName(used); used.add(n.toLowerCase()); l.add(l.size() - 1, n); }
+        }
+    }
+
+    /** a station name nobody uses yet (used = lower-case names) */
+    private static String pickName(java.util.Set<String> used) {
+        for (String n : NAMES) if (!used.contains(n.toLowerCase())) return n;
+        for (String b : NAME_B) for (String a : NAME_A) if (!used.contains((a + " " + b).toLowerCase())) return a + " " + b;
+        int k = 1;
+        while (used.contains(("maglev stop " + k))) k++;
+        return "Maglev Stop " + k;
+    }
+
+    /** the next planned name for one of this branch's own stations (not the terminus); a fresh one if it's taken or used up */
+    private String ownName(Branch b) {
+        while (b.named < b.names.size() - 1) {
+            String n = b.names.get(b.named++);
+            if (!nameTaken(n)) return n;
+        }
+        return freshName();
+    }
+
+    private boolean nameTaken(String n) {
+        for (Station st : stations) if (st.name.equalsIgnoreCase(n)) return true;
+        for (Branch b : branches) if (b.endName != null && b.endName.equalsIgnoreCase(n)) return true;
+        return false;
     }
 
     /** a branch's own single-track route: beside the main line (flush, side by side outwards), same direction */
@@ -1123,7 +1313,7 @@ public final class BuilderJob extends SavedData {
         else if (s.getTickCount() % 100 == 0 && j.autopilotOn()) MaglevStart.watchdog(s, j);
         if (j.phase == 1) j.prepare(s);
         if (s.getTickCount() % 600 == 0 && j.isFinished()) j.recheckStations(s);
-        if (s.getTickCount() % 20 == 0) j.nightService(s);
+        if (s.getTickCount() % 20 == 0) { j.rushTick(s); j.nightService(s); }
         if (s.getTickCount() % 20 == 0) {   // "ready" only once EVERYTHING is built (main line and every branch)
             boolean fin = j.isFinished();
             if (fin && !j.readyAnnounced) broadcast(s, "All " + j.trackCount() + " platforms are ready - press Start for " + j.trackCount() + " trains.", ChatFormatting.GREEN);
@@ -1142,20 +1332,27 @@ public final class BuilderJob extends SavedData {
     /** Create only creates the station a few ticks after the block is placed, so keep trying until it takes the name. */
     /** like a real metro: at 23:00 every train goes back to the interchange and parks; at 06:00 they run again */
     private void nightService(MinecraftServer s) {
-        if (!MaglevConfig.NIGHT.get() || !isFinished() || halted) return;
-        long t = s.overworld().getDayTime() % 24000L;   // 0 = 06:00, 17000 = 23:00
-        boolean night = t >= 17000L;
-        // warnings 20, 15, 10 and 5 game minutes before closing (23:00) and before the morning service (06:00)
+        if (!MaglevConfig.NIGHT.get() || !isFinished() || halted) {
+            if (nightParked && !MaglevConfig.NIGHT.get() && isFinished() && !halted) {   // night break switched off at night: run again
+                nightParked = false; setDirty();
+                MaglevStart.run(s.createCommandSourceStack().withSuppressedOutput().withPermission(4));
+            }
+            return;
+        }
+        long t = s.overworld().getDayTime() % 24000L;   // 0 = 06:00
+        boolean night = isNightTime(t);
+        String close = hh(closeHour), open = hh(openHour);
+        // warnings 20, 15, 10 and 5 game minutes before closing and before the morning service
         boolean closingSoon = !night && !nightParked && autopilotOn(), openingSoon = nightParked;
         if (closingSoon || openingSoon) {
-            long toChange = closingSoon ? 17000L - t : (24000L - t) % 24000L;
+            long toChange = Math.floorMod((closingSoon ? hourTicks(closeHour) : hourTicks(openHour)) - t, 24000L);
             int min = (int) Math.ceil(toChange * 60 / 1000.0);
             int bucket = min > 20 ? 0 : ((min + 4) / 5) * 5;   // 20, 15, 10, 5
             if (bucket == 0 || min <= 0) lastWarn = 0;
             else if (bucket != lastWarn) {
                 lastWarn = bucket;
-                broadcast(s, closingSoon ? "Last trains in " + bucket + " minutes - the maglev closes at 23:00 for the night."
-                        : "The maglev opens in " + bucket + " minutes (06:00).", closingSoon ? ChatFormatting.YELLOW : ChatFormatting.AQUA);
+                broadcast(s, closingSoon ? "Last trains in " + bucket + " minutes - the maglev closes at " + close + " for the night."
+                        : "The maglev opens in " + bucket + " minutes (" + open + ").", closingSoon ? ChatFormatting.YELLOW : ChatFormatting.AQUA);
             }
         }
         net.minecraft.commands.CommandSourceStack src = s.createCommandSourceStack().withSuppressedOutput().withPermission(4);
@@ -1163,12 +1360,26 @@ public final class BuilderJob extends SavedData {
             nightParked = true; setDirty();
             MaglevStart.lastTrains(s);    // finish this trip, end at the interchange, stay there
             autopilot = false;            // (so the watchdog doesn't send them out again)
-            broadcast(s, "23:00 - last trains. Every train finishes its trip and then stays at Maglev Interchange; service starts again at 06:00.", ChatFormatting.GOLD);
+            broadcast(s, close + " - last trains. Every train finishes its trip and then stays at " + (mains(0).isEmpty() ? "the interchange" : mains(0).get(0).name) + "; service starts again at " + open + ".", ChatFormatting.GOLD);
         } else if (!night && nightParked) {
             nightParked = false; setDirty();
             MaglevStart.run(src);
-            broadcast(s, "06:00 - good morning! The maglev is running again.", ChatFormatting.GREEN);
+            broadcast(s, open + " - good morning! The maglev is running again.", ChatFormatting.GREEN);
         }
+    }
+
+    /** rush hour starts / ends: the trains take the new stop pattern at their next station */
+    private void rushTick(MinecraftServer s) {
+        boolean now = hasLine && rushTime(s.overworld().getDayTime() % 24000L);
+        if (now == rushNow) return;
+        rushNow = now;
+        if (!isFinished()) return;
+        scheduleDirty = true;
+        StringBuilder ex = new StringBuilder();
+        for (int k = 0; k < TRACKS; k++) if ((rushMask >> k & 1) != 0 && (express >> k & 1) == 0) ex.append(ex.length() == 0 ? "" : ", ").append(k + 1);
+        if (ex.length() > 0 && !nightParked)
+            broadcast(s, now ? "Rush hour: platform " + ex + " now runs express (skips every other station) until " + hh((s.overworld().getDayTime() % 24000L) < hourTicks(12) ? rushAm + rushLen : rushPm + rushLen) + "."
+                    : "Rush hour is over: platform " + ex + " stops at every station again.", ChatFormatting.AQUA);
     }
 
     /** a station Create doesn't know (never bound, or lost) gets loaded, bound and named again */
@@ -1338,9 +1549,18 @@ public final class BuilderJob extends SavedData {
         preload(s, lvl, r, b.x + AHEAD, -1, r.span());
         if (!chunksReady(lvl, r, b.x - 1, b.x + SEG, r.span())) { stalled = true; return; }
         boolean stopZone = inStopZone(b.x - SECTION, b.left, b.stopEvery, cars);
-        placeIn(s, lvl, r, b.left <= terminal() || stopZone ? "br" + b.num + "_segment_terminal" : "br_segment", b.x);
+        int half = stopHalf(cars);
+        boolean fromZone = b.fromU > 0 && b.x >= b.fromU - half && b.x < b.fromU + half;   // the platform at its origin station
+        placeIn(s, lvl, r, b.left <= terminal() || stopZone || fromZone ? "br" + b.num + "_segment_terminal" : "br_segment", b.x);
+        if (b.fromU > 0 && b.x == b.fromU) {   // a stop at the main-line station it leaves from: change trains here
+            addBranchStop(b, b.fromName, b.x);
+            for (Station st : stations) if (st.track == b.track() && st.c == b.x) st.placed = st.placed && st.twin;   // main marker: after the track is there
+            placeLines(s, lvl, r, java.util.List.of("setblock ~-4 ~2 ~2 minecraft:oak_sign[rotation=4]{front_text:{messages:['\"\"','\"" + b.fromName.toUpperCase() + "\"','\"\"','\"\"']}}"), b.x, 0, 0);
+            placeIn(s, lvl, r, "br_bridge", b.x - 4);   // the station's footbridge continues over this branch, stairs down
+            broadcast(s, "The " + b.side() + " stops at " + b.fromName + " - change for the main line there.", ChatFormatting.AQUA);
+        }
         if (stopZone && b.x > SECTION && b.x % b.stopEvery == 0) {   // a station on the branch
-            String name = freshName();
+            String name = ownName(b);
             addBranchStop(b, name, b.x);
             for (Station st : stations) if (st.track == b.track() && st.c == b.x) st.placed = st.placed && st.twin;   // main marker: after the track is there
             placeLines(s, lvl, r, java.util.List.of("setblock ~-4 ~2 ~2 minecraft:oak_sign[rotation=4]{front_text:{messages:['\"\"','\"" + name.toUpperCase() + "\"','\"\"','\"\"']}}"), b.x, 0, 0);
@@ -1564,6 +1784,16 @@ public final class BuilderJob extends SavedData {
         tag.putBoolean("PlanBranches", planBranches); tag.putInt("PlanTrains", planTrains);
         tag.putInt("Express", express); tag.putInt("PlanExpress", planExpress); tag.putInt("PlanLeft", planLeft); tag.putInt("PlanRight", planRight);
         tag.putInt("PlanSplit", planSplit); tag.putInt("PlanBranchStops", planBranchStops); tag.putInt("PlanBranchKm", planBranchKm);
+        // 3.9
+        tag.putInt("CloseHour", closeHour); tag.putInt("OpenHour", openHour);
+        tag.putBoolean("RushOn", rushOn); tag.putInt("RushMask", rushMask); tag.putInt("RushAm", rushAm); tag.putInt("RushPm", rushPm); tag.putInt("RushLen", rushLen);
+        tag.putInt("MainOff", mainOff); tag.putInt("PlanLeftFrom", planLeftFrom); tag.putInt("PlanRightFrom", planRightFrom);
+        CompoundTag bn = new CompoundTag();
+        planBranchNames.forEach((k, l) -> bn.put(String.valueOf(k), strings(l)));
+        tag.put("PlanBranchNames", bn);
+        CompoundTag th = new CompoundTag();
+        themes.forEach(th::putString);
+        tag.put("Themes", th);
         net.minecraft.nbt.ListTag bl = new net.minecraft.nbt.ListTag();
         for (Branch b : branches) {
             CompoundTag t = new CompoundTag();
@@ -1571,6 +1801,8 @@ public final class BuilderJob extends SavedData {
             t.putInt("Corner", b.corner); t.putInt("CornerCol", b.cornerCol); t.putInt("ClearX", b.clearX); t.putString("End", b.endName);
             t.putInt("OY", b.route.oy); t.put("Legs", b.route.save());
             t.putBoolean("Left", b.onLeft); t.putInt("Lane", b.lane); t.putInt("Stops", b.stops); t.putInt("Km", b.km);
+            t.putInt("FromU", b.fromU); t.putInt("From", b.from); t.putString("FromName", b.fromName == null ? "" : b.fromName);
+            t.put("Names", strings(b.names)); t.putInt("Named", b.named);
             bl.add(t);
         }
         tag.put("Branches", bl);
@@ -1581,6 +1813,16 @@ public final class BuilderJob extends SavedData {
         tag.put("PlanNames", pn);
         tag.putInt("Total", total); tag.putInt("StopEvery", stopEvery); tag.putString("EndName", endName);
         return tag;
+    }
+
+    private static net.minecraft.nbt.ListTag strings(java.util.List<String> l) {
+        net.minecraft.nbt.ListTag out = new net.minecraft.nbt.ListTag();
+        for (String n : l) out.add(net.minecraft.nbt.StringTag.valueOf(n));
+        return out;
+    }
+
+    private static void readStrings(net.minecraft.nbt.ListTag l, java.util.List<String> into) {
+        for (net.minecraft.nbt.Tag t0 : l) into.add(t0.getAsString());
     }
 
     private static BuilderJob load(CompoundTag tag, HolderLookup.Provider registries) {
@@ -1601,6 +1843,22 @@ public final class BuilderJob extends SavedData {
             j.planSplit = tag.getInt("PlanSplit"); j.planBranchStops = tag.getInt("PlanBranchStops"); j.planBranchKm = tag.getInt("PlanBranchKm");
         } else j.setTrains(j.planTrains);   // a save from before 3.8: same trains as before, platform 2 express
         j.fixServices();
+        if (tag.contains("CloseHour")) {   // 3.9 (older worlds: 23:00-06:00, no rush hour, every main-line train on)
+            j.closeHour = tag.getInt("CloseHour"); j.openHour = tag.getInt("OpenHour");
+            j.rushOn = tag.getBoolean("RushOn"); j.rushMask = tag.getInt("RushMask"); j.rushAm = tag.getInt("RushAm"); j.rushPm = tag.getInt("RushPm"); j.rushLen = tag.getInt("RushLen");
+            j.mainOff = tag.getInt("MainOff"); j.planLeftFrom = tag.getInt("PlanLeftFrom"); j.planRightFrom = tag.getInt("PlanRightFrom");
+            CompoundTag bn = tag.getCompound("PlanBranchNames");
+            for (String k : bn.getAllKeys()) {
+                try {
+                    java.util.List<String> l = new java.util.ArrayList<>();
+                    readStrings(bn.getList(k, net.minecraft.nbt.Tag.TAG_STRING), l);
+                    j.planBranchNames.put(Integer.parseInt(k), l);
+                } catch (NumberFormatException ignored) { }
+            }
+            CompoundTag th = tag.getCompound("Themes");
+            for (String k : th.getAllKeys()) j.themes.put(k, th.getString(k));
+        }
+        j.fixHours();
         for (net.minecraft.nbt.Tag t0 : tag.getList("Branches", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
             CompoundTag t = (CompoundTag) t0;
             Branch b = new Branch();
@@ -1613,6 +1871,10 @@ public final class BuilderJob extends SavedData {
             else { b.onLeft = (b.num - 4) % 2 == 0; b.lane = (b.num - 4) / 2; }   // before 3.8: 4 left, 5 right, 6 left...
             b.stops = t.contains("Stops") ? t.getInt("Stops") : 4;
             b.km = t.getInt("Km");
+            b.fromU = t.getInt("FromU"); b.from = t.getInt("From");
+            b.fromName = t.getString("FromName").isEmpty() ? null : t.getString("FromName");
+            readStrings(t.getList("Names", net.minecraft.nbt.Tag.TAG_STRING), b.names);
+            b.named = t.getInt("Named");
             j.branches.add(b);
         }
         j.curves = tag.getBoolean("Curves");

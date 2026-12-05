@@ -2,6 +2,7 @@ package dev.maglevfix;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
@@ -91,6 +92,63 @@ public final class MaglevCommands {
                             c.getSource().sendSuccess(() -> Component.literal(on ? "Speed boost ON." : "Speed boost OFF (takes effect after a restart).").withStyle(ChatFormatting.AQUA), true);
                             return 1;
                         })))
+                // ---- 3.9: service hours, rush hour, main-line trains on/off, station themes, timetables, the dashboard
+                .then(Commands.literal("hours").requires(OP)
+                        .then(Commands.argument("close", IntegerArgumentType.integer(0, 23))
+                                .then(Commands.argument("open", IntegerArgumentType.integer(0, 23)).executes(c -> {
+                                    int close = IntegerArgumentType.getInteger(c, "close"), open = IntegerArgumentType.getInteger(c, "open");
+                                    if (close == open) { c.getSource().sendFailure(Component.literal("Closing and opening can't be the same hour - switch the night break off in Settings for 24-hour service.")); return 0; }
+                                    BuilderJob j = BuilderJob.of(c.getSource().getServer());
+                                    j.closeHour = close; j.openHour = open; j.fixHours(); j.setDirty();
+                                    c.getSource().sendSuccess(() -> Component.literal("Night break " + BuilderJob.hh(close) + " - " + BuilderJob.hh(open) + ": trains run " + BuilderJob.hh(open) + " to " + BuilderJob.hh(close) + ".")
+                                            .withStyle(ChatFormatting.AQUA), true);
+                                    return 1;
+                                }))))
+                .then(Commands.literal("rush").requires(OP)
+                        .then(Commands.literal("on").executes(c -> rush(c, j -> j.rushOn = true, "Rush hour on")))
+                        .then(Commands.literal("off").executes(c -> rush(c, j -> j.rushOn = false, "Rush hour off")))
+                        .then(Commands.literal("express").then(Commands.argument("platform", IntegerArgumentType.integer(1, BuilderJob.TRACKS))
+                                .then(Commands.argument("on", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(c -> {
+                                    int bit = 1 << (IntegerArgumentType.getInteger(c, "platform") - 1);
+                                    boolean on = com.mojang.brigadier.arguments.BoolArgumentType.getBool(c, "on");
+                                    BuilderJob j = BuilderJob.of(c.getSource().getServer());
+                                    if (on && ((j.express | j.rushMask | bit) & 0b111) == 0b111) {
+                                        c.getSource().sendFailure(Component.literal("Keep one main-line platform local at rush hour, or the stations in between get no trains."));
+                                        return 0;
+                                    }
+                                    return rush(c, jj -> jj.rushMask = on ? jj.rushMask | bit : jj.rushMask & ~bit, "Rush hour express platforms updated");
+                                }))))
+                        .then(Commands.literal("morning").then(Commands.argument("hour", IntegerArgumentType.integer(0, 23))
+                                .executes(c -> rush(c, j -> j.rushAm = IntegerArgumentType.getInteger(c, "hour"), "Morning rush hour set"))))
+                        .then(Commands.literal("evening").then(Commands.argument("hour", IntegerArgumentType.integer(0, 23))
+                                .executes(c -> rush(c, j -> j.rushPm = IntegerArgumentType.getInteger(c, "hour"), "Evening rush hour set"))))
+                        .then(Commands.literal("length").then(Commands.argument("hours", IntegerArgumentType.integer(1, 6))
+                                .executes(c -> rush(c, j -> j.rushLen = IntegerArgumentType.getInteger(c, "hours"), "Rush hours last longer/shorter now")))))
+                .then(Commands.literal("service").requires(OP)
+                        .then(Commands.argument("platform", IntegerArgumentType.integer(1, BuilderJob.TRACKS))
+                                .then(Commands.literal("on").executes(c -> MaglevStart.setService(c.getSource(), IntegerArgumentType.getInteger(c, "platform") - 1, true)))
+                                .then(Commands.literal("off").executes(c -> MaglevStart.setService(c.getSource(), IntegerArgumentType.getInteger(c, "platform") - 1, false)))))
+                .then(Commands.literal("theme").requires(OP)
+                        .then(Commands.argument("theme", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                .suggests((c, b) -> net.minecraft.commands.SharedSuggestionProvider.suggest(BuilderJob.THEMES.keySet(), b))
+                                .then(Commands.argument("station", com.mojang.brigadier.arguments.StringArgumentType.greedyString()).executes(c -> {
+                                    String th = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "theme").toLowerCase();
+                                    String st = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "station").trim();
+                                    String err = BuilderJob.setTheme(c.getSource().getServer(), st, th);
+                                    if (err != null) { c.getSource().sendFailure(Component.literal(err)); return 0; }
+                                    c.getSource().sendSuccess(() -> Component.literal(st + " now has the " + th + " look.").withStyle(ChatFormatting.AQUA), true);
+                                    return 1;
+                                }))))
+                .then(Commands.literal("timetable")
+                        .executes(c -> Timetable.give(c.getSource(), null))
+                        .then(Commands.argument("station", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                                .executes(c -> Timetable.give(c.getSource(), com.mojang.brigadier.arguments.StringArgumentType.getString(c, "station")))))
+                .then(Commands.literal("network").requires(OP)
+                        .then(Commands.literal("reset").executes(c -> {
+                            OpsStats.get(c.getSource().getServer()).reset(c.getSource().getServer());
+                            c.getSource().sendSuccess(() -> Component.literal("Network dashboard counters reset.").withStyle(ChatFormatting.AQUA), true);
+                            return 1;
+                        })))
                 .then(Commands.literal("autopilot").requires(OP).executes(c -> MaglevMenu.autopilot(c.getSource())))
                 .then(Commands.literal("start").requires(OP).executes(c -> MaglevStart.run(c.getSource())))
                 .then(Planner.command().requires(OP))
@@ -161,6 +219,17 @@ public final class MaglevCommands {
                                             : "Create isn't installed - nothing to change").withStyle(ok ? ChatFormatting.AQUA : ChatFormatting.RED), true);
                                     return ok ? 1 : 0;
                                 }))));
+    }
+
+    private static int rush(CommandContext<CommandSourceStack> c, java.util.function.Consumer<BuilderJob> change, String msg) {
+        BuilderJob j = BuilderJob.of(c.getSource().getServer());
+        change.accept(j);
+        j.fixHours();
+        j.setDirty();
+        BuilderJob.markScheduleDirty(c.getSource().getServer());
+        String when = j.rushOn ? " - " + BuilderJob.hh(j.rushAm) + "-" + BuilderJob.hh(j.rushAm + j.rushLen) + " and " + BuilderJob.hh(j.rushPm) + "-" + BuilderJob.hh(j.rushPm + j.rushLen) : "";
+        c.getSource().sendSuccess(() -> Component.literal(msg + when + ".").withStyle(ChatFormatting.AQUA), true);
+        return 1;
     }
 
     private static int setStop(com.mojang.brigadier.context.CommandContext<CommandSourceStack> c, boolean stop) {

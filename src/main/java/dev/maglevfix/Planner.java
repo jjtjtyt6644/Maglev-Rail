@@ -132,6 +132,38 @@ public final class Planner {
                     j.fixServices(); j.setDirty();
                     return report(c.getSource());
                 })))
+                // ---- 3.9: which main-line station each side's branches leave from, and their station names
+                .then(Commands.literal("from").then(Commands.argument("side", StringArgumentType.word())
+                        .suggests((c, b) -> net.minecraft.commands.SharedSuggestionProvider.suggest(List.of("left", "right"), b))
+                        .then(Commands.argument("station", IntegerArgumentType.integer(1, BuilderJob.MAX_STATIONS)).executes(c -> {
+                            BuilderJob j = BuilderJob.of(c.getSource().getServer());
+                            j.fixPlan();
+                            String side = StringArgumentType.getString(c, "side").toLowerCase();
+                            int st = IntegerArgumentType.getInteger(c, "station") - 1;   // 1 = the interchange
+                            if (!side.equals("left") && !side.equals("right")) { c.getSource().sendFailure(Component.literal("Side: left or right")); return 0; }
+                            if (st > j.planStations - 2) { c.getSource().sendFailure(Component.literal("Branches can leave from station 1-" + (j.planStations - 1) + " (not the end of the line).")); return 0; }
+                            if (side.equals("left")) j.planLeftFrom = st; else j.planRightFrom = st;
+                            j.setDirty();
+                            return report(c.getSource());
+                        }))))
+                .then(Commands.literal("branchname").then(Commands.argument("platform", IntegerArgumentType.integer(4, BuilderJob.MAX_TRAINS))
+                        .then(Commands.argument("index", IntegerArgumentType.integer(1, BuilderJob.MAX_BRANCH_STOPS))
+                                .then(Commands.argument("name", StringArgumentType.greedyString()).executes(c -> {
+                                    BuilderJob j = BuilderJob.of(c.getSource().getServer());
+                                    j.fixBranchNames();
+                                    int pl = IntegerArgumentType.getInteger(c, "platform"), i = IntegerArgumentType.getInteger(c, "index") - 1;
+                                    java.util.List<String> l = j.planBranchNames.get(pl);
+                                    String n = StringArgumentType.getString(c, "name").replaceAll("[\"'\\\\:]", "").trim();
+                                    if (l == null || i >= l.size()) { c.getSource().sendFailure(Component.literal("No planned branch station " + (i + 1) + " on platform " + pl + ".")); return 0; }
+                                    if (n.isEmpty() || n.length() > 32) { c.getSource().sendFailure(Component.literal("Name 1-32 characters.")); return 0; }
+                                    boolean dup = j.planNames.stream().anyMatch(n::equalsIgnoreCase);
+                                    for (var e : j.planBranchNames.entrySet())
+                                        for (int q = 0; q < e.getValue().size(); q++)
+                                            if (!(e.getKey() == pl && q == i) && e.getValue().get(q).equalsIgnoreCase(n)) dup = true;
+                                    if (dup) { c.getSource().sendFailure(Component.literal("Another station is already called " + n + ".")); return 0; }
+                                    l.set(i, n); j.setDirty();
+                                    return 1;
+                                })))))
                 .then(Commands.literal("curves").then(Commands.argument("on", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(c -> {
                     BuilderJob j = BuilderJob.of(c.getSource().getServer());
                     j.planCurves = com.mojang.brigadier.arguments.BoolArgumentType.getBool(c, "on");

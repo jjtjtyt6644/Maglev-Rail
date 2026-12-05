@@ -79,6 +79,30 @@ public final class MaglevData {
         e.addProperty("etaSec", sec);
     }
 
+    /** the planned line at a glance: total length, average spacing, one-way trip times for a local and an express */
+    static JsonObject overview(BuilderJob j) {
+        JsonObject o = new JsonObject();
+        int[] xs = Planner.stationOffsets(j);
+        if (xs.length < 2) return o;
+        double v = Math.max(5, MaglevConfig.TOP_SPEED.get()), acc = Math.max(1, MaglevConfig.ACCELERATION.get());
+        int wait = MaglevConfig.STATION_WAIT.get();
+        double local = 0, express = 0;
+        int lastEx = 0, exStops = 0;
+        for (int i = 1; i < xs.length; i++) {
+            local += Announcer.runTime(xs[i] - xs[i - 1], 0, v, acc) + (i < xs.length - 1 ? wait : 0);
+            boolean exStop = i == xs.length - 1 || i % 2 == 0;
+            if (exStop) { express += Announcer.runTime(xs[i] - xs[lastEx], 0, v, acc) + (i < xs.length - 1 ? wait : 0); lastEx = i; exStops++; }
+        }
+        double len = xs[xs.length - 1] / 1000.0, gap = len / (xs.length - 1);
+        o.addProperty("km", len);
+        o.addProperty("spacing", gap);
+        o.addProperty("localSec", Math.round(local));
+        o.addProperty("expressSec", Math.round(express));
+        o.addProperty("expressStops", exStops + 1);
+        o.addProperty("speedKmh", Math.round(v * 3.6));
+        return o;
+    }
+
     static JsonObject json(MinecraftServer s) {
         BuilderJob j = BuilderJob.of(s);
         JsonObject o = new JsonObject();
@@ -102,7 +126,23 @@ public final class MaglevData {
         set.addProperty("protect", MaglevConfig.PROTECT.get());
         set.addProperty("lite", MaglevConfig.LITE.get());
         set.addProperty("night", MaglevConfig.NIGHT.get());
+        // 3.9: service hours, rush hour, main-line trains on/off, station themes
+        set.addProperty("closeHour", j.closeHour);
+        set.addProperty("openHour", j.openHour);
+        set.addProperty("rushOn", j.rushOn);
+        set.addProperty("rushMask", j.rushMask);
+        set.addProperty("rushAm", j.rushAm);
+        set.addProperty("rushPm", j.rushPm);
+        set.addProperty("rushLen", j.rushLen);
+        set.addProperty("rushNow", j.rushNow);
+        set.addProperty("mainOff", j.mainOff);
+        set.addProperty("lineExpress", j.express);
+        JsonArray themes = new JsonArray();
+        for (String t : BuilderJob.THEMES.keySet()) themes.add(t);
+        set.add("themes", themes);
         o.add("settings", set);
+        try { o.add("service", j.serviceJson(s)); } catch (Throwable ignored) { }
+        try { o.add("network", OpsStats.get(s).json(s)); } catch (Throwable ignored) { }
         JsonArray st = new JsonArray();
         int i = 1;
         for (BuilderJob.Station s0 : j.stations) {
@@ -119,13 +159,26 @@ public final class MaglevData {
         o.add("stations", st);
         // every stop on every line (Stations tab): main line, then the branches
         JsonArray all = new JsonArray();
-        int stopNo = 1;
+        int stopNo = 1, lastTrack = -1, lastU = 0;
         for (BuilderJob.Station s0 : j.allStops()) {
             JsonObject e = new JsonObject();
             e.addProperty("i", stopNo++);
             e.addProperty("name", s0.name);
             e.addProperty("line", BuilderJob.lineName(s0.track));
             e.addProperty("platform", s0.track + 1);
+            // distances along its own line: from the start, and from the stop before
+            int u = j.su(s0);
+            boolean newLine = s0.track != lastTrack;
+            if (newLine) {   // a branch's list starts after the interchange: measure from its start
+                lastU = 0;
+                java.util.List<BuilderJob.Station> line = j.mains(s0.track);
+                if (!line.isEmpty() && line.get(0) != s0) lastU = j.su(line.get(0));
+            }
+            e.addProperty("km", u / 1000.0);
+            e.addProperty("gap", Math.max(0, u - lastU) / 1000.0);
+            e.addProperty("first", newLine && s0.track == 0);
+            lastTrack = s0.track; lastU = u;
+            e.addProperty("theme", j.themeOf(s0.name));
             e.addProperty("x", s0.x); e.addProperty("y", s0.y); e.addProperty("z", s0.z);
             e.addProperty("named", s0.named);
             addEta(s, e, s0.track, s0.name);
@@ -144,6 +197,8 @@ public final class MaglevData {
             bo.addProperty("side", b.isLeft() ? "left" : "right");
             bo.addProperty("stops", b.stops);
             bo.addProperty("splitAt", b.turnAt);
+            bo.addProperty("from", b.fromName == null ? "" : b.fromName);
+            bo.addProperty("fromKm", b.fromU / 1000.0);
             JsonArray bst = new JsonArray();
             for (BuilderJob.Station s0 : j.mains(b.track())) {
                 JsonObject e = new JsonObject();
@@ -187,6 +242,26 @@ public final class MaglevData {
         plan.addProperty("maxBranches", BuilderJob.MAX_TRAINS - BuilderJob.TRACKS);
         plan.addProperty("services", Planner.services(j));
         plan.addProperty("lineExpress", j.express);   // the line that's built now
+        // 3.9: where each side's branches leave the main line, and the names of every branch's own stations
+        plan.addProperty("leftFrom", j.planLeftFrom);
+        plan.addProperty("rightFrom", j.planRightFrom);
+        j.fixBranchNames();
+        JsonArray bn = new JsonArray();
+        for (BuilderJob.Branch b : j.plannedBranches()) {
+            JsonObject e = new JsonObject();
+            e.addProperty("platform", b.num);
+            e.addProperty("side", b.onLeft ? "left" : "right");
+            e.addProperty("lane", b.lane);
+            e.addProperty("from", b.from);
+            e.addProperty("fromName", b.fromName == null ? "" : b.fromName);
+            e.addProperty("splitKm", b.turnAt / 1000.0);
+            JsonArray nn = new JsonArray();
+            for (String n : j.planBranchNames.getOrDefault(b.num, java.util.List.of())) nn.add(n);
+            e.add("names", nn);
+            bn.add(e);
+        }
+        plan.add("branchNames", bn);
+        plan.add("overview", overview(j));
         plan.addProperty("lineCars", j.cars);
         plan.addProperty("maxCars", j.maxCarsAllowed());
         plan.addProperty("finished", j.isFinished());

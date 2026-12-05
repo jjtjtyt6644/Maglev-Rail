@@ -17,7 +17,7 @@ public final class BoardData {
         Result r = MaglevAccess.board(s, pos, big);
         // night break: once nothing is due any more, say the service is closed instead of an empty board
         if (MaglevAccess.nightClosed(s) && r.rows().stream().noneMatch(BoardData::due))
-            return new Result(r.title(), List.of("!SERVICE CLOSED	Trains resume at 06:00"));
+            return new Result(r.title(), List.of("!SERVICE CLOSED	Trains resume at " + MaglevAccess.openTime(s)));
         return r;
     }
 
