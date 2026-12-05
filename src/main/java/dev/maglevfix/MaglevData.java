@@ -171,8 +171,8 @@ public final class MaglevData {
             boolean newLine = s0.track != lastTrack;
             if (newLine) {   // a branch's list starts after the interchange: measure from its start
                 lastU = 0;
-                java.util.List<BuilderJob.Station> line = j.mains(s0.track);
-                if (!line.isEmpty() && line.get(0) != s0) lastU = j.su(line.get(0));
+                java.util.List<BuilderJob.Station> own = j.mains(s0.track);
+                if (!own.isEmpty() && own.get(0) != s0) lastU = j.su(own.get(0));
             }
             e.addProperty("km", u / 1000.0);
             e.addProperty("gap", Math.max(0, u - lastU) / 1000.0);
