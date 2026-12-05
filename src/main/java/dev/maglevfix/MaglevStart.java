@@ -553,20 +553,49 @@ public final class MaglevStart {
     }
 
     /** Safety: send every train back to the first station and park it there (Start resumes). */
-    /** 23:00: every train finishes its current trip (its schedule ends at the interchange) and then stays there */
+    /**
+     * Night break: every train finishes its trip to the first station (the interchange) and stays there. Its schedule is
+     * cut right after the next visit to that station - the list doesn't always end there (platform 3 runs the other
+     * way round: its list ends part-way down the line, which left it parked at a middle station all night).
+     */
     static int lastTrains(net.minecraft.server.MinecraftServer s) {
         int n = 0;
         try {
+            BuilderJob j = BuilderJob.of(s);
             Class<?> train = Class.forName(P + "content.trains.entity.Train");
             Class<?> runtimeCls = Class.forName(P + "content.trains.schedule.ScheduleRuntime");
             Class<?> scheduleCls = Class.forName(P + "content.trains.schedule.Schedule");
+            Class<?> entryCls = Class.forName(P + "content.trains.schedule.ScheduleEntry");
+            Class<?> instrBase = Class.forName(P + "content.trains.schedule.destination.ScheduleInstruction");
             MethodHandles.Lookup pub = MethodHandles.publicLookup();
+            MethodHandle getData = pub.findVirtual(Class.forName(P + "content.trains.schedule.ScheduleDataEntry"), "getData", MethodType.methodType(CompoundTag.class));
+            MethodHandle instr = pub.findGetter(entryCls, "instruction", instrBase);
+            MethodHandle entryGet = pub.findGetter(runtimeCls, "currentEntry", int.class), entrySet = pub.findSetter(runtimeCls, "currentEntry", int.class);
             for (Object[] tk : lineTrains(s)) {
+                int k = (int) tk[1];
                 Object runtime = pub.findGetter(train, "runtime", runtimeCls).invoke(tk[0]);
                 Object sch = virt(runtimeCls, "getSchedule", scheduleCls).invoke(runtime);
                 if (sch == null) continue;
                 pub.findSetter(scheduleCls, "cyclic", boolean.class).invoke(sch, false);   // run to the end of the list once more
                 n++;
+                if (j.mains(k).isEmpty()) continue;
+                String home = j.mains(k).get(0).createName();
+                @SuppressWarnings("unchecked")
+                java.util.List<Object> entries = (java.util.List<Object>) pub.findGetter(scheduleCls, "entries", java.util.List.class).invoke(sch);
+                int size = entries.size(), cur = (int) entryGet.invoke(runtime);
+                if (size == 0 || cur < 0 || cur >= size) continue;
+                int at = -1;   // the next visit to the interchange, from the stop it's on / heading to now (wrapping round)
+                for (int i = 0; i < size && at < 0; i++) {
+                    int idx = (cur + i) % size;
+                    if (home.equals(((CompoundTag) getData.invoke(instr.invoke(entries.get(idx)))).getString("Text"))) at = idx;
+                }
+                if (at < 0) continue;
+                // same entry objects in trip order, ending at the interchange: what it's doing right now doesn't change
+                java.util.List<Object> trip = new java.util.ArrayList<>();
+                for (int idx = cur; ; idx = (idx + 1) % size) { trip.add(entries.get(idx)); if (idx == at) break; }
+                entries.clear();
+                entries.addAll(trip);
+                entrySet.invoke(runtime, 0);
             }
         } catch (Throwable e) {
             LOG.warn("[Maglev] couldn't set the last trains: {}", e.toString());

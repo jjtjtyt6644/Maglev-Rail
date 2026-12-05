@@ -365,9 +365,9 @@ public final class Announcer {
         String kind = j.kind(at.track).toUpperCase();
         String head = "PLATFORM " + (at.track + 1) + " · " + kind + " · " + at.name.toUpperCase();
         boolean stopsHere = MaglevMenu.scheduleOrder(j, at.track).contains(at.createName());
-        if (next == null && j.nightParked) {   // night break
+        if (j.nightParked) {   // night break: the platform screens say so too, like the boards
             String open = BuilderJob.hh(j.openHour);
-            show(p, new ScreenPayload(head, "Service closed for the night", "Trains resume at " + open, "", 2),
+            show(p, new ScreenPayload(head, "Night break - no more trains tonight", "Trains resume at " + open, "", 2),
                     Component.literal("▣ " + at.name + "  ·  closed - trains resume at " + open).withStyle(ChatFormatting.GOLD));
             return;
         }
