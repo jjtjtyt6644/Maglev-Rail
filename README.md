@@ -90,7 +90,8 @@ Before building (or before a Rebuild) set: **length** (any), **stations** (any n
 
 ## Built to last
 
-- 🛠️ **Network guardian**: keeps Create's track network whole - trains never get stuck at a gap and always find their stations (checks every 30 s, relinks by itself)
+- 🛠️ **Network guardian**: keeps Create's track network whole - stuck trains are spotted within seconds, broken track is rebuilt and relinked by itself, and chunks ahead of every train are loaded - without lagging the server
+- 🏗️ **Pillars always reach the ground** - the line never floats over valleys or water
 - 🌱 **Remove line puts the ground back** exactly as it was before the line was built
 
 - 💥 **Explosion-proof** guideway and stations (creepers, TNT, ghasts, withers) - can be switched off

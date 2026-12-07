@@ -47,6 +47,8 @@ public final class BuilderJob extends SavedData {
     private static final int SEG = 32, TERMINAL = 160, AHEAD = 48, Z_SPAN = 30, INTERVAL = 10;
     static final int Z_SPAN_PUBLIC = Z_SPAN;
     int mainEnd() { return x; }
+    /** how far a platform's track goes (chainage of its route) */
+    int trackEnd(int track) { for (Branch b : branches) if (b.track() == track) return b.x; return x; }
     ServerLevel levelOf(MinecraftServer s) { return level(s); }
     /** when the line is removed: every station spot it ever used, cleaned once its chunk is in (station, signs, boards) */
     private final java.util.List<Long> wipe = new java.util.ArrayList<>();
@@ -325,6 +327,25 @@ public final class BuilderJob extends SavedData {
     void place(MinecraftServer s, ServerLevel lvl, String name, int u, int y, int v) {
         Route.Leg l = route.legFor(u);
         Placer.runLines(s, lvl, route.frame(l), pieceLines(s, name), u - l.shift, y, v);
+        if (y == 0 && v == 0) {
+            if (name.equals("segment") || name.equals("segment_terminal")) piers(lvl, route, u, u + SEG - 1, TRACKS, false);
+            else if (name.equals("place")) piers(lvl, route, -2, SECTION - 1, TRACKS, false);
+            else if (name.equals("clear")) piers(lvl, route, u, u + SEG - 1, TRACKS, true);
+        }
+    }
+
+    /** The pieces build piers 30 blocks deep; carry every pier on down to solid ground (build) or take the deep
+     *  part away again (remove). Piers stand every 16 blocks (2 wide) under each track. */
+    private void piers(ServerLevel lvl, Route r, int u0, int u1, int tracks, boolean remove) {
+        for (int u = Math.max(u0, -2); u <= u1; u++) {
+            if (Math.floorMod(u, 16) > 1 || r.cornerAt(u) >= 0) continue;
+            for (int k = 0; k < tracks; k++) {
+                BlockPos below = r.at(u, -31, 6 + DZ * k);
+                if (!ready(lvl, below.getX() >> 4, below.getZ() >> 4)) continue;
+                if (remove) Corner.pierUp(lvl, below);
+                else if (lvl.getBlockState(below.above()).is(net.minecraft.world.level.block.Blocks.LIGHT_GRAY_CONCRETE)) Corner.pierDown(lvl, below);
+            }
+        }
     }
     /** main-line pieces with platform signs say LOCAL / EXPRESS: rewrite them for this line's service plan */
     private static final java.util.Map<String, java.util.List<String>> KIND_LINES = new java.util.HashMap<>();
@@ -376,6 +397,9 @@ public final class BuilderJob extends SavedData {
     private void placeIn(MinecraftServer s, ServerLevel lvl, Route r, String name, int u) {
         Route.Leg l = r.legFor(u);
         Placer.run(s, lvl, r.frame(l), name, u - l.shift, 0, 0);
+        if (name.equals("br_segment") || name.endsWith("_segment_terminal")) piers(lvl, r, u, u + SEG - 1, 1, false);
+        else if (name.endsWith("_place")) piers(lvl, r, -2, SECTION - 1, 1, false);
+        else if (name.equals("br_clear")) piers(lvl, r, u, u + SEG - 1, 1, true);
     }
     private void placeLines(MinecraftServer s, ServerLevel lvl, java.util.List<String> lines, int u, int y, int v) {
         Route.Leg l = route.legFor(u);
@@ -1520,6 +1544,7 @@ public final class BuilderJob extends SavedData {
         if (!all[0] && prepTicks < 600) return;                 // give background loading up to 30 s
         f.chunks(-4, SECTION + 2, -1, Z_SPAN, (cx, cz) -> { lvl.getChunk(cx, cz); snap(lvl, cx, cz); });   // anything still missing: load it now
         Placer.runLines(s, lvl, f, pieceLines(s, "place"), 0, 0, 0);
+        piers(lvl, route, -2, SECTION - 1, TRACKS, false);
         for (int u = 96; u < trainLen() + 8; u += SEG) place(s, lvl, "segment_terminal", u, 0, 0);   // platform as long as the train
         placeTrains(s, lvl, f);
         Placer.runLines(s, lvl, f, java.util.List.of("setblock ~8 ~2 ~2 minecraft:oak_sign[rotation=4]{front_text:{messages:['\"\"','\""
@@ -1585,6 +1610,7 @@ public final class BuilderJob extends SavedData {
             r.chunks(-4, Math.max(SECTION, trainLen() + 8) + 2, -1, r.span(), (cx, cz) -> { force(lvl, cx, cz, true); lvl.getChunk(cx, cz); snap(lvl, cx, cz); });
             Frame f0 = r.frame(0);
             Placer.run(s, lvl, f0, "br" + b.num + "_place", 0, 0, 0);
+            piers(lvl, r, -2, SECTION - 1, 1, false);
             for (int u = 96; u < trainLen() + 8; u += SEG) placeIn(s, lvl, r, "br" + b.num + "_segment_terminal", u);
             placeOneTrain(s, lvl, f0);
             placeIn(s, lvl, r, "br_bridge", 11);   // the interchange footbridge continues over this branch, with stairs down

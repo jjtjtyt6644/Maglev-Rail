@@ -32,6 +32,27 @@ final class Corner {
         return BuiltInRegistries.BLOCK.get(ResourceLocation.parse(id)).defaultBlockState();
     }
 
+    /** carry a pier on down from 'from' (the first block under the fixed part) to solid ground or the bottom of the world */
+    static void pierDown(ServerLevel lvl, BlockPos from) {
+        BlockState concrete = block("minecraft:light_gray_concrete");
+        BlockPos.MutableBlockPos p = from.mutable();
+        int min = lvl.getMinBuildHeight();
+        while (p.getY() > min && soft(lvl.getBlockState(p))) { lvl.setBlock(p, concrete, 2); p.move(0, -1, 0); }
+    }
+    /** take a deep pier away again (water comes back where the pier stood in water) */
+    static void pierUp(ServerLevel lvl, BlockPos from) {
+        BlockState concrete = block("minecraft:light_gray_concrete");
+        BlockPos.MutableBlockPos p = from.mutable();
+        int min = lvl.getMinBuildHeight();
+        while (p.getY() > min && lvl.getBlockState(p).is(concrete.getBlock())) {
+            boolean wet = false;
+            for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL)
+                if (lvl.getFluidState(p.relative(d)).is(Fluids.WATER)) { wet = true; break; }
+            lvl.setBlock(p, wet ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState(), 2);
+            p.move(0, -1, 0);
+        }
+    }
+
     private static boolean soft(BlockState s) { return s.isAir() || s.canBeReplaced() || s.getFluidState().is(Fluids.WATER) || s.getFluidState().is(Fluids.FLOWING_WATER); }
 
     /**
@@ -62,7 +83,7 @@ final class Corner {
                 if (clear) {
                     if (ve >= 1) for (int y = -2; y <= 9; y++) set(lvl, base.above(y), air);
                     else for (int y = -1; y <= 1; y++) set(lvl, base.above(y), air);
-                    for (int y = -3; y >= -30; y--) {
+                    for (int y = -3; y >= lvl.getMinBuildHeight() - base.getY(); y--) {   // piers go as deep as they had to
                         BlockPos p = base.above(y);
                         if (!lvl.getBlockState(p).is(deck.getBlock())) break;
                         set(lvl, p, air);
@@ -79,7 +100,7 @@ final class Corner {
                         if (pierSpot) set(lvl, base.above(2), light);
                     }
                     if (ve == 6 + dz && pierSpot) {               // pier down to the ground / sea floor
-                        for (int y = -3; y >= -30; y--) {
+                        for (int y = -3; y >= lvl.getMinBuildHeight() - base.getY(); y--) {   // all the way down: never floating
                             BlockPos p = base.above(y);
                             if (!soft(lvl.getBlockState(p))) break;
                             set(lvl, p, deck);
