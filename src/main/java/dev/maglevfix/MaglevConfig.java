@@ -11,7 +11,7 @@ public final class MaglevConfig {
     public static final ModConfigSpec.DoubleValue MANUAL_SPEED;
     public static final ModConfigSpec.IntValue STATION_WAIT;
     public static final ModConfigSpec.ConfigValue<String> COLOUR;
-    public static final ModConfigSpec.BooleanValue SOUNDS, AUTOSEAT, SCREENS, GIVE_PHONE, PROTECT, LITE, NIGHT;
+    public static final ModConfigSpec.BooleanValue SOUNDS, AUTOSEAT, SCREENS, GIVE_PHONE, PROTECT, LITE, TRAIN_CHUNKS, KEEP_LOADED, NIGHT;
     public static final ModConfigSpec.IntValue MAX_KM;
     public static final java.util.List<String> SCHEMES = java.util.List.of("classic", "scarlet", "emerald", "sunset", "midnight");
 
@@ -32,6 +32,8 @@ public final class MaglevConfig {
                 .define("trainColour", "classic", o -> o instanceof String str && SCHEMES.contains(str));
         NIGHT = b.comment("Night break like a real metro: at 23:00 every train returns to Maglev Interchange and parks, at 06:00 autopilot starts again").define("nightService", true);
         SOUNDS = b.comment("Maglev hum, door chimes and arrival/departure sounds").define("sounds", true);
+        TRAIN_CHUNKS = b.comment("Keep the chunks around every train loaded (arrivals, doors and riders always work)").define("trainChunks", true);
+        KEEP_LOADED = b.comment("Keep the WHOLE line loaded all the time (track and stations always active). Heavy on big networks - off by default").define("keepLineLoaded", false);
         LITE = b.comment("Lite mode: screens, boards and the phone update less often (less CPU on big servers / slow PCs)").define("liteMode", false);
         PROTECT = b.comment("Explosions (creepers, TNT, ghasts, withers) and block-breaking mobs can't damage the maglev line").define("protectLine", true);
         AUTOSEAT = b.comment("Sit standing riders down when an autopilot train goes faster than 30 b/s").define("autoSeat", true);

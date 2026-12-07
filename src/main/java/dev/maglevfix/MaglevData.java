@@ -125,6 +125,8 @@ public final class MaglevData {
         set.addProperty("screens", MaglevConfig.SCREENS.get());
         set.addProperty("protect", MaglevConfig.PROTECT.get());
         set.addProperty("lite", MaglevConfig.LITE.get());
+        set.addProperty("trainchunks", MaglevConfig.TRAIN_CHUNKS.get());
+        set.addProperty("keeploaded", MaglevConfig.KEEP_LOADED.get());
         set.addProperty("night", MaglevConfig.NIGHT.get());
         // 3.9: service hours, rush hour, main-line trains on/off, station themes
         set.addProperty("closeHour", j.closeHour);

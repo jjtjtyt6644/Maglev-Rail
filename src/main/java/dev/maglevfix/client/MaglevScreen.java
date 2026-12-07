@@ -1070,7 +1070,8 @@ public class MaglevScreen extends Screen {
         y += 12;
         String[][] sw = {{"boost", "Speed boost", "maglev boost "}, {"sounds", "Sounds", "maglev toggle sounds"},
                 {"autoseat", "Auto-seat riders", "maglev toggle autoseat"}, {"screens", "Info screens", "maglev toggle screens"},
-                {"protect", "Explosion-proof line", "maglev toggle protect"}, {"lite", "Lite mode (less CPU)", "maglev toggle lite"}, {"night", s.has("closeHour") ? "Night break " + hh(num(s, "closeHour"), 23) + "-" + hh(num(s, "openHour"), 6) : "Night break 23:00-06:00", "maglev toggle night"}};
+                {"protect", "Explosion-proof line", "maglev toggle protect"}, {"lite", "Lite mode (less CPU)", "maglev toggle lite"}, {"trainchunks", "Load chunks around trains", "maglev toggle trainchunks"},
+                {"keeploaded", "Keep whole line loaded (heavy)", "maglev toggle keeploaded"}, {"night", s.has("closeHour") ? "Night break " + hh(num(s, "closeHour"), 23) + "-" + hh(num(s, "openHour"), 6) : "Night break 23:00-06:00", "maglev toggle night"}};
         int colW = (w - GAP) / 2;
         for (int i = 0; i < sw.length; i++) {
             String[] e = sw[i];

@@ -43,10 +43,10 @@ public final class MaglevCommands {
                                 })))
                 .then(Commands.literal("toggle").requires(OP)
                         .then(Commands.argument("option", com.mojang.brigadier.arguments.StringArgumentType.word())
-                                .suggests((c, b) -> net.minecraft.commands.SharedSuggestionProvider.suggest(java.util.List.of("sounds", "autoseat", "screens", "protect", "lite", "night"), b))
+                                .suggests((c, b) -> net.minecraft.commands.SharedSuggestionProvider.suggest(java.util.List.of("sounds", "autoseat", "screens", "protect", "lite", "night", "trainchunks", "keeploaded"), b))
                                 .executes(c -> {
                                     String o = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "option").toLowerCase();
-                                    var val = switch (o) { case "sounds" -> MaglevConfig.SOUNDS; case "autoseat" -> MaglevConfig.AUTOSEAT; case "screens" -> MaglevConfig.SCREENS; case "protect" -> MaglevConfig.PROTECT; case "lite" -> MaglevConfig.LITE; case "night" -> MaglevConfig.NIGHT; default -> null; };
+                                    var val = switch (o) { case "sounds" -> MaglevConfig.SOUNDS; case "autoseat" -> MaglevConfig.AUTOSEAT; case "screens" -> MaglevConfig.SCREENS; case "protect" -> MaglevConfig.PROTECT; case "lite" -> MaglevConfig.LITE; case "night" -> MaglevConfig.NIGHT; case "trainchunks" -> MaglevConfig.TRAIN_CHUNKS; case "keeploaded" -> MaglevConfig.KEEP_LOADED; default -> null; };
                                     if (val == null) { c.getSource().sendFailure(Component.literal("Options: sounds, autoseat, screens, protect, lite, night")); return 0; }
                                     val.set(!val.get()); MaglevConfig.SPEC.save();
                                     boolean now = val.get();
@@ -195,7 +195,8 @@ public final class MaglevCommands {
                     return 0;
                 }))
                 .then(Commands.literal("stop").requires(OP).executes(c -> { BuilderJob.stop(c.getSource().getServer()); return 1; }))
-                .then(Commands.literal("check").requires(OP).executes(c -> LineChecker.start(c.getSource())))
+                .then(Commands.literal("check").requires(OP).executes(c -> { NetworkGuardian.requestAll(BuilderJob.of(c.getSource().getServer()), true, "repair"); return LineChecker.start(c.getSource()); }))
+                .then(Commands.literal("relink").requires(OP).executes(c -> NetworkGuardian.relinkCommand(c.getSource())))
                 .then(Commands.literal("wait").requires(OP)
                         .then(Commands.argument("seconds", com.mojang.brigadier.arguments.IntegerArgumentType.integer(3, 600))
                                 .executes(c -> {

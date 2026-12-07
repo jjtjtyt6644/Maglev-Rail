@@ -90,6 +90,9 @@ Before building (or before a Rebuild) set: **length** (any), **stations** (any n
 
 ## Built to last
 
+- 🛠️ **Network guardian**: keeps Create's track network whole - trains never get stuck at a gap and always find their stations (checks every 30 s, relinks by itself)
+- 🌱 **Remove line puts the ground back** exactly as it was before the line was built
+
 - 💥 **Explosion-proof** guideway and stations (creepers, TNT, ghasts, withers) - can be switched off
 - 🛡️ **Autopilot watchdog** fixes trains that lose their schedule or driver
 - 🧹 Nothing falls onto the track; loose items are swept off

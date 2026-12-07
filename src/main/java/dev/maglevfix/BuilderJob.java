@@ -45,6 +45,42 @@ public final class BuilderJob extends SavedData {
     public static final int TOTAL = 8192;
     public static final int MORE = 4096;
     private static final int SEG = 32, TERMINAL = 160, AHEAD = 48, Z_SPAN = 30, INTERVAL = 10;
+    static final int Z_SPAN_PUBLIC = Z_SPAN;
+    int mainEnd() { return x; }
+    ServerLevel levelOf(MinecraftServer s) { return level(s); }
+    /** when the line is removed: every station spot it ever used, cleaned once its chunk is in (station, signs, boards) */
+    private final java.util.List<Long> wipe = new java.util.ArrayList<>();
+    private boolean wipeStarted;
+    /** chunks whose original ground is saved (Snapshots) - put back when the line is removed */
+    final java.util.Set<Long> snapped = new java.util.HashSet<>();
+    private boolean snapOn, restoreAnnounced;
+    boolean snapshotsOn() { return snapOn && !clearing; }
+    int lineY() { return oy; }
+    /** inside the line's own footprint (main line or a branch, curves included)? */
+    boolean inFootprint(int wx, int wz) {
+        if (fits(route, wx, wz, x, Z_SPAN)) return true;
+        for (Branch b : branches) if (b.route != null && fits(b.route, wx, wz, b.x, b.route.span())) return true;
+        return false;
+    }
+    private static boolean fits(Route r, int wx, int wz, int end, int span) {
+        double[] uv = r.uvAny(wx + 0.5, wz + 0.5);
+        double u = uv[0], v = uv[1];
+        int c = r.cornerAt((int) Math.floor(u));
+        if (c >= 0) { int[] box = r.cornerBox(c); return v >= box[2] - 4 && v <= box[3] + 4; }
+        return u >= -12 && u <= end + 24 && v >= -6 && v <= span + 4;
+    }
+    /** save the ground of a chunk the builder is about to change (once) */
+    private static void snap(ServerLevel lvl, int cx, int cz) { Snapshots.capture(lvl, get(lvl.getServer()), cx, cz); }
+    /** Remove line: put the saved ground back, a few chunks per tick */
+    private void restoreStep(MinecraftServer s, ServerLevel lvl) {
+        if (!restoreAnnounced) { restoreAnnounced = true; broadcast(s, "Putting the ground back the way it was...", ChatFormatting.GRAY); }
+        long t0 = System.nanoTime();
+        for (java.util.Iterator<Long> it = snapped.iterator(); it.hasNext() && System.nanoTime() - t0 < 12_000_000L; ) {
+            if (Snapshots.restore(lvl, this, it.next())) it.remove();
+        }
+        if (snapped.isEmpty()) { Snapshots.deleteAll(lvl); snapOn = false; }
+        setDirty();
+    }
     /** routes laid at the same time (main line + branches): more is faster but needs more memory for the terrain ahead */
     private static final int PARALLEL = 4;
     /** terrain this far past the build head is asked for early (generated in the background, not ticking) */
@@ -439,7 +475,7 @@ public final class BuilderJob extends SavedData {
         boolean[] ok = {true};
         // a margin all round: fill/setblock also update the neighbours one block outside the piece, and reading an
         // unloaded chunk there would load it synchronously (that can stall the server for a minute)
-        r.chunks(u0 - 1, u1 + 1, -3, span + 1, (cx, cz) -> { force(lvl, cx, cz, true); if (!ready(lvl, cx, cz)) ok[0] = false; });
+        r.chunks(u0 - 1, u1 + 1, -3, span + 1, (cx, cz) -> { force(lvl, cx, cz, true); if (!ready(lvl, cx, cz)) ok[0] = false; else snap(lvl, cx, cz); });
         return ok[0];
     }
     /** really loaded (hasChunk only says the chunk was asked for - touching it before it's in blocks the server) */
@@ -483,6 +519,12 @@ public final class BuilderJob extends SavedData {
         {
             int bs = clearBranchStep(s, lvl);
             if (bs > 0) { setDirty(); return bs == 1; }   // then the branch lines
+            // last: every station spot of the line (main AND branches), even where the chunk wasn't loaded during the
+            // clear - leftover station blocks, name signs and boards go too, before a Rebuild puts new ones there
+            if (!wipeStarted) { wipeStarted = true; wipe.clear(); for (Station st : stations) wipe.add(st.pos().asLong()); setDirty(); }
+            if (!wipe.isEmpty()) { wipeStep(s, lvl); return false; }
+            if (!rebuildAfter && !snapped.isEmpty()) { restoreStep(s, lvl); return false; }
+            wipeStarted = false;
             clearing = false;
             branches.clear();
             for (Station st : stations) force(lvl, st.x >> 4, st.z >> 4, false);
@@ -501,6 +543,27 @@ public final class BuilderJob extends SavedData {
         }
         setDirty();
         return false;
+    }
+
+    private void wipeStep(MinecraftServer s, ServerLevel lvl) {
+        net.minecraft.commands.CommandSourceStack src = s.createCommandSourceStack().withLevel(lvl).withSuppressedOutput().withPermission(2);
+        int n = 0;
+        for (java.util.Iterator<Long> it = wipe.iterator(); it.hasNext() && n < 6; ) {
+            BlockPos p = BlockPos.of(it.next());
+            boolean ok = true;
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {   // the box below spans neighbouring chunks
+                int cx = (p.getX() >> 4) + dx, cz = (p.getZ() >> 4) + dz;
+                force(lvl, cx, cz, true);
+                if (!ready(lvl, cx, cz)) ok = false;
+            }
+            if (!ok) continue;   // not loaded yet - next tick
+            String box = (p.getX() - 8) + " " + (p.getY() - 2) + " " + (p.getZ() - 8) + " " + (p.getX() + 8) + " " + (p.getY() + 9) + " " + (p.getZ() + 8);
+            for (String b : new String[]{"create:track_station", "minecraft:oak_sign", "minecraft:oak_wall_sign", "maglevfix:departure_board"})
+                s.getCommands().performPrefixedCommand(src, "fill " + box + " minecraft:air replace " + b);
+            it.remove();
+            n++;
+        }
+        setDirty();
     }
 
     /** remove the branch lines piece by piece: 0 = nothing left, 1 = cleared something, 2 = waiting for chunks */
@@ -1075,6 +1138,7 @@ public final class BuilderJob extends SavedData {
         j.total = geo[0]; j.stopEvery = geo[1];
         j.endName = j.planNames.get(j.planNames.size() - 1);
         j.phase = 1; j.prepTicks = 0;
+        j.snapOn = true; j.restoreAnnounced = false;
         j.stations.clear();
         j.stationsChanged();
         j.addStop(j.planNames.get(0), j.trainLen() / 2, STATION_DY, STATION_DZ);   // the parked train: rear at the build spot
@@ -1295,6 +1359,7 @@ public final class BuilderJob extends SavedData {
                     String.format("%.1f", lastTickWorkMs), String.format("%.2f", j.pace), dl == null ? -1 : dl.getForcedChunks().size(), j.tempForced.size(),
                     dl == null ? -1 : dl.getChunkSource().getLoadedChunksCount());
         }
+        NetworkGuardian.tick(s, j);
         if (s.getTickCount() % INTERVAL != 0) return;
         if (j.sweepStartIn > 0 && --j.sweepStartIn % 2 == 0) {
             ServerLevel l = j.level(s);
@@ -1453,7 +1518,7 @@ public final class BuilderJob extends SavedData {
         });
         prepTicks += INTERVAL;
         if (!all[0] && prepTicks < 600) return;                 // give background loading up to 30 s
-        f.chunks(-4, SECTION + 2, -1, Z_SPAN, (cx, cz) -> lvl.getChunk(cx, cz));   // anything still missing: load it now
+        f.chunks(-4, SECTION + 2, -1, Z_SPAN, (cx, cz) -> { lvl.getChunk(cx, cz); snap(lvl, cx, cz); });   // anything still missing: load it now
         Placer.runLines(s, lvl, f, pieceLines(s, "place"), 0, 0, 0);
         for (int u = 96; u < trainLen() + 8; u += SEG) place(s, lvl, "segment_terminal", u, 0, 0);   // platform as long as the train
         placeTrains(s, lvl, f);
@@ -1517,7 +1582,7 @@ public final class BuilderJob extends SavedData {
             broadcast(s, "The " + b.side() + " train is waiting at platform " + b.num + ".", ChatFormatting.GRAY);
         }
         if (b.phase == 1) {   // start section: guideway, platform, the train and its start station
-            r.chunks(-4, Math.max(SECTION, trainLen() + 8) + 2, -1, r.span(), (cx, cz) -> { force(lvl, cx, cz, true); lvl.getChunk(cx, cz); });
+            r.chunks(-4, Math.max(SECTION, trainLen() + 8) + 2, -1, r.span(), (cx, cz) -> { force(lvl, cx, cz, true); lvl.getChunk(cx, cz); snap(lvl, cx, cz); });
             Frame f0 = r.frame(0);
             Placer.run(s, lvl, f0, "br" + b.num + "_place", 0, 0, 0);
             for (int u = 96; u < trainLen() + 8; u += SEG) placeIn(s, lvl, r, "br" + b.num + "_segment_terminal", u);
@@ -1534,7 +1599,7 @@ public final class BuilderJob extends SavedData {
             int[] box = r.cornerBox(b.corner);
             Frame fa = r.frame(b.corner);
             boolean[] ok = {true};
-            fa.chunks(box[0] + b.cornerCol - 1, Math.min(box[1], box[0] + b.cornerCol + Corner.COLS) + 1, box[2] - 1, box[3] + 1, (cx, cz) -> { force(lvl, cx, cz, true); if (!ready(lvl, cx, cz)) ok[0] = false; });
+            fa.chunks(box[0] + b.cornerCol - 1, Math.min(box[1], box[0] + b.cornerCol + Corner.COLS) + 1, box[2] - 1, box[3] + 1, (cx, cz) -> { force(lvl, cx, cz, true); if (!ready(lvl, cx, cz)) ok[0] = false; else snap(lvl, cx, cz); });
             if (!ok[0]) { stalled = true; return; }
             if (!Corner.build(lvl, r, b.corner, b.cornerCol, false)) { b.cornerCol += Corner.COLS; setDirty(); return; }
             Route.Leg nb = r.legs.get(b.corner + 1);
@@ -1705,7 +1770,7 @@ public final class BuilderJob extends SavedData {
         int[] box = route.cornerBox(corner);
         Frame fa = route.frame(corner);
         boolean[] ok = {true};
-        fa.chunks(box[0] + cornerCol - 1, Math.min(box[1], box[0] + cornerCol + Corner.COLS) + 1, box[2] - 1, box[3] + 1, (cx, cz) -> { force(lvl, cx, cz, true); if (!ready(lvl, cx, cz)) ok[0] = false; });
+        fa.chunks(box[0] + cornerCol - 1, Math.min(box[1], box[0] + cornerCol + Corner.COLS) + 1, box[2] - 1, box[3] + 1, (cx, cz) -> { force(lvl, cx, cz, true); if (!ready(lvl, cx, cz)) ok[0] = false; else snap(lvl, cx, cz); });
         if (!ok[0]) { stalled = true; return; }
         if (!Corner.build(lvl, route, corner, cornerCol, false)) { cornerCol += Corner.COLS; setDirty(); return; }
         // corner done: first straight piece after it, then bend the tracks into it
@@ -1779,6 +1844,10 @@ public final class BuilderJob extends SavedData {
         tag.putBoolean("V3", true);
         tag.putBoolean("Autopilot", autopilot);
         tag.putBoolean("Halted", halted);
+        tag.putBoolean("WipeStarted", wipeStarted);
+        tag.putBoolean("SnapOn", snapOn);
+        tag.putLongArray("Snapped", snapped.stream().mapToLong(Long::longValue).toArray());
+        tag.putLongArray("Wipe", wipe.stream().mapToLong(Long::longValue).toArray());
         tag.putBoolean("NightParked", nightParked);
         tag.putLongArray("TempForced", tempForced.keySet().stream().mapToLong(Long::longValue).toArray());   // released again after a restart
         tag.putBoolean("RebuildAfter", rebuildAfter); tag.putInt("RebuildDir", rebuildDir);
@@ -1914,6 +1983,10 @@ public final class BuilderJob extends SavedData {
         }
         j.autopilot = tag.getBoolean("Autopilot");
         j.halted = tag.getBoolean("Halted");
+        j.wipeStarted = tag.getBoolean("WipeStarted");
+        j.snapOn = tag.getBoolean("SnapOn");
+        for (long l : tag.getLongArray("Snapped")) j.snapped.add(l);
+        for (long l : tag.getLongArray("Wipe")) j.wipe.add(l);
         j.nightParked = tag.getBoolean("NightParked");
         for (long c : tag.getLongArray("TempForced")) j.tempForced.put(c, 0);
         j.rebuildAfter = tag.getBoolean("RebuildAfter"); j.rebuildDir = tag.getInt("RebuildDir");
